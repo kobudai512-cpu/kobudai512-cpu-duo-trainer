@@ -161,6 +161,13 @@ fun ListenScreen(state: UiState, vm: AppViewModel, back: () -> Unit) {
         ) {
             itemsIndexed(st.items) { i, it ->
                 val now = i == st.index
+                // 複数セクションを通して流すときは、セクションの変わり目に見出しを出す
+                if (i == 0 || st.items[i - 1].section != it.section) {
+                    if (st.items.any { x -> x.section != st.items[0].section }) {
+                        Text("Section ${it.section}", style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
+                    }
+                }
                 Row(
                     Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
                         .background(if (now) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest)

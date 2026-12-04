@@ -301,7 +301,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val user = _state.value.user
         val useCd = user.settings.audioSource == AudioSource.CD
         _state.update { it.copy(busy = "音声を準備しています…") }
+        val multi = sentences.map { it.section }.distinct().size > 1
         val items = sentences.map { s ->
+            if (multi) _state.update { it.copy(busy = "音声を準備しています… Section ${s.section}") }
             val track = user.tracks[s.section.toString()]
             val seg = if (useCd && track != null) runCatching { segmentFor(s) }.getOrNull() else null
             app.duotrainer.listen.ListenItem(

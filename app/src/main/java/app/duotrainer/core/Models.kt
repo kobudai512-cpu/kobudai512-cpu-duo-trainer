@@ -46,6 +46,11 @@ data class Deck(
 
     val sections: List<Int> get() = sentences.map { it.section }.distinct().sorted()
     fun sentencesIn(section: Int) = sentences.filter { it.section == section }
+    /** Section from〜to の例文をセクション順・本の順に（from > to なら入れ替える）。 */
+    fun sentencesInRange(from: Int, to: Int): List<Sentence> {
+        val lo = minOf(from, to); val hi = maxOf(from, to)
+        return sentences.filter { it.section in lo..hi }.sortedWith(compareBy({ it.section }, { it.id }))
+    }
     fun wordsIn(section: Int) = words.filter { it.section == section }
     fun sentence(id: Int) = sentences.firstOrNull { it.id == id }
     fun word(id: Int) = words.firstOrNull { it.id == id }

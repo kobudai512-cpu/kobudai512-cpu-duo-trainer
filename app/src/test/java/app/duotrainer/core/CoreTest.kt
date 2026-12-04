@@ -302,4 +302,20 @@ class CoreTest {
         }
         assertTrue(deck.sections.size == 45)
     }
+
+    @Test fun sentencesInRangeKeepsSectionOrder() {
+        val deck = Deck(
+            sentences = listOf(
+                Sentence(1, "I like tea.", "紅茶が好き。", 1),
+                Sentence(2, "She runs fast.", "彼女は速く走る。", 3),
+                Sentence(3, "We met here.", "ここで会った。", 2),
+                Sentence(4, "It is cold.", "寒い。", 1),
+                Sentence(5, "He left early.", "彼は早く出た。", 4),
+            ),
+            words = emptyList(),
+        )
+        assertEquals(listOf(1, 4, 3, 2), deck.sentencesInRange(1, 3).map { it.id })
+        assertEquals(listOf(3, 2), deck.sentencesInRange(3, 2).map { it.id })
+        assertEquals(listOf(5), deck.sentencesInRange(4, 4).map { it.id })
+    }
 }
