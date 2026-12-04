@@ -2,7 +2,12 @@
 
 package app.duotrainer.ui.screens
 
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Search
@@ -115,6 +120,7 @@ fun SectionsScreen(state: UiState, vm: AppViewModel, open: (Route) -> Unit) {
                 }
             }
         }
+        item { RangeListenCard(state, vm, open) }
         items(deck.sections) { sec ->
             val ss = deck.sentencesIn(sec)
             val counts = ss.groupingBy { progress[Keys.sentence(it.id)].category() }.eachCount()
@@ -134,6 +140,46 @@ fun SectionsScreen(state: UiState, vm: AppViewModel, open: (Route) -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Section 1〜10 のように、範囲をまとめて通して聞き流す。 */
+@Composable
+private fun RangeListenCard(state: UiState, vm: AppViewModel, open: (Route) -> Unit) {
+    val deck = state.deck ?: return
+    val secs = deck.sections
+    if (secs.isEmpty()) return
+    val first = secs.first(); val last = secs.last()
+    var from by rememberSaveable { mutableIntStateOf(first) }
+    var to by rememberSaveable { mutableIntStateOf(minOf(first + 9, last)) }
+    val count = deck.sentencesInRange(from, to).size
+    AppCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Headphones, null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Text("セクションを通して聞き流し", style = MaterialTheme.typography.titleSmall)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionStepper(from, { from = it.coerceIn(first, last); if (to < from) to = from })
+                Text("〜", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.titleMedium)
+                SectionStepper(to, { to = it.coerceIn(first, last); if (from > to) from = to })
+            }
+            Button(
+                onClick = { vm.startListening("Section $from〜$to", deck.sentencesInRange(from, to)) { open(Route.Listen) } },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Section $from〜$to を聞き流す（$count 文）") }
+        }
+    }
+}
+
+@Composable
+private fun SectionStepper(value: Int, onChange: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        FilledTonalIconButton(onClick = { onChange(value - 1) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Remove, "減らす") }
+        Text("$value", Modifier.width(36.dp), style = MaterialTheme.typography.titleMedium,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        FilledTonalIconButton(onClick = { onChange(value + 1) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.Add, "増やす") }
     }
 }
 
