@@ -61,6 +61,8 @@ data class ListenState(
     val queue: List<Int> = emptyList(),
     /** キューを流し終わったら戻る位置（ListenCursor.resume） */
     val resume: Int? = null,
+    /** 日本語を読み上げられないとき、その理由（画面に出す） */
+    val jaProblem: String? = null,
 ) {
     val active: Boolean get() = items.isNotEmpty()
     val current: ListenItem? get() = items.getOrNull(index)
@@ -87,7 +89,7 @@ object ListenController {
         if (items.isEmpty()) return
         val ctx = context.applicationContext
         appContext = ctx
-        if (audio == null) audio = ListenAudio(ctx)
+        if (audio == null) audio = ListenAudio(ctx) { msg -> _state.update { it.copy(jaProblem = msg) } }
         val at = startIndex.coerceIn(0, items.lastIndex)
         _state.update {
             if (it.shuffle) it.copy(title = title, items = ListenOrder.shuffleTracks(items, items.map { x -> x.section }, at),
@@ -218,7 +220,13 @@ object ListenController {
 
     private suspend fun japanese(a: ListenAudio, item: ListenItem, speed: Float) {
         _state.update { it.copy(phase = "日本語") }
-        a.speak(item.ja, Locale.JAPAN, speed)
+        a.speakJapanese(item.ja, speed)
+    }
+
+    /** 日本語の音声を入れたあとなどに、もう一度読み上げエンジンを調べ直す。 */
+    fun recheckJapanese() {
+        _state.update { it.copy(jaProblem = null) }
+        audio?.resetJapanese()
     }
 
     private suspend fun pause(ms: Long) {
@@ -227,17 +235,18 @@ object ListenController {
     }
 }
 
-/** 聞き流し用の音声（終わるまで待てる suspend 版）。 */
-private class ListenAudio(private val context: Context) {
-    private var media: MediaPlayer? = null
-    private var mediaUri: Uri? = null
-    private val ready = CompletableDeferred<Unit>()
+/**
+ * 読み上げエンジン 1 つ分。読み終わるまで待てる。
+ * [engine] が null なら端末の既定のエンジン。
+ */
+private class Speaker(context: Context, engine: String?) {
+    private val ready = CompletableDeferred<Boolean>()
     private val done = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     private var counter = 0
-    private lateinit var tts: TextToSpeech
+    private val listener = TextToSpeech.OnInitListener { status -> ready.complete(status == TextToSpeech.SUCCESS) }
+    val tts: TextToSpeech = if (engine == null) TextToSpeech(context, listener) else TextToSpeech(context, listener, engine)
 
     init {
-        tts = TextToSpeech(context) { ready.complete(Unit) }
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String) {}
             override fun onDone(id: String) { done.remove(id)?.complete(Unit) }
@@ -246,6 +255,47 @@ private class ListenAudio(private val context: Context) {
             override fun onError(id: String, errorCode: Int) { done.remove(id)?.complete(Unit) }
         })
     }
+
+    /** 初期化できたか（5 秒待っても返事がなければ失敗扱い）。 */
+    suspend fun ok(): Boolean = withTimeoutOrNull(5000) { ready.await() } ?: false
+
+    /** その言語を読めるか（音声データが入っているか）。 */
+    suspend fun supports(locale: Locale): Boolean =
+        ok() && runCatching { tts.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE }.getOrDefault(false)
+
+    val engines: List<String> get() = runCatching { tts.engines.map { it.name } }.getOrDefault(emptyList())
+    val defaultEngine: String? get() = runCatching { tts.defaultEngine }.getOrNull()
+
+    /** 読み上げて、終わるまで待つ。読めなかったら false。 */
+    suspend fun speak(text: String, locale: Locale, speed: Float): Boolean {
+        if (!ok()) return false
+        val id = "u${counter++}"
+        val wait = CompletableDeferred<Unit>()
+        done[id] = wait
+        if (tts.setLanguage(locale) < TextToSpeech.LANG_AVAILABLE) { done.remove(id); return false }
+        tts.setSpeechRate(speed)
+        if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) { done.remove(id); return false }
+        try {
+            withTimeoutOrNull(5000L + text.length * 250L) { wait.await() }
+        } finally {
+            done.remove(id)
+            if (!coroutineContext.isActive) tts.stop()
+        }
+        return true
+    }
+
+    fun stop() = runCatching { tts.stop() }
+    fun shutdown() = runCatching { tts.shutdown() }
+}
+
+/** 聞き流し用の音声（終わるまで待てる suspend 版）。 */
+private class ListenAudio(private val context: Context, private val onJapaneseProblem: (String?) -> Unit) {
+    private var media: MediaPlayer? = null
+    private var mediaUri: Uri? = null
+    private val main = Speaker(context, null)
+    /** 日本語用のエンジン。既定のエンジンが日本語を読めないときは、読める別のエンジンを探して使う。 */
+    private var ja: Speaker? = null
+    private var jaChecked = false
 
     suspend fun playSegment(uri: Uri, seg: Segment, speed: Float) {
         val mp = if (mediaUri == uri && media != null) media!! else {
@@ -271,23 +321,52 @@ private class ListenAudio(private val context: Context) {
     }
 
     suspend fun speak(text: String, locale: Locale, speed: Float) {
-        withTimeoutOrNull(5000) { ready.await() } ?: return
-        val id = "u${counter++}"
-        val wait = CompletableDeferred<Unit>()
-        done[id] = wait
-        tts.language = locale
-        tts.setSpeechRate(speed)
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
-        try {
-            withTimeoutOrNull(5000L + text.length * 250L) { wait.await() }
-        } finally {
-            done.remove(id)
-            if (!coroutineContext.isActive) tts.stop()
+        main.speak(text, locale, speed)
+    }
+
+    suspend fun speakJapanese(text: String, speed: Float) {
+        val sp = japaneseSpeaker()
+        if (sp == null) {
+            // 読めないときも、間だけは取って流れを崩さない
+            delay(1000L + text.length * 120L)
+            return
         }
+        if (!sp.speak(text, Locale.JAPAN, speed)) {
+            onJapaneseProblem("日本語を読み上げられませんでした。端末の設定 →「テキスト読み上げの出力」で、日本語の音声が入っているか確認してください。")
+            jaChecked = false
+            delay(1000L + text.length * 120L)
+        }
+    }
+
+    private suspend fun japaneseSpeaker(): Speaker? {
+        if (jaChecked) return ja
+        jaChecked = true
+        if (!main.ok()) {
+            onJapaneseProblem("読み上げエンジンが使えません。端末の設定 →「テキスト読み上げの出力」で、エンジン（Google の音声サービスなど）を選んでください。")
+            return null
+        }
+        if (main.supports(Locale.JAPAN)) { ja = main; onJapaneseProblem(null); return main }
+        // 既定のエンジンが日本語を読めない → 入っている別のエンジンを順に試す（Google を優先）
+        val others = main.engines.filter { it != main.defaultEngine }.sortedBy { if (it == "com.google.android.tts") 0 else 1 }
+        for (name in others) {
+            val sp = Speaker(context, name)
+            if (sp.supports(Locale.JAPAN)) { ja = sp; onJapaneseProblem(null); return sp }
+            sp.shutdown()
+        }
+        ja = null
+        onJapaneseProblem("この端末の読み上げに日本語の音声が入っていないため、日本語が流れません。下のボタンから日本語の音声を入れてください。")
+        return null
+    }
+
+    fun resetJapanese() {
+        ja?.takeIf { it !== main }?.shutdown()
+        ja = null
+        jaChecked = false
     }
 
     fun stop() {
         media?.let { if (it.isPlaying) it.pause() }
-        tts.stop()
+        main.stop()
+        ja?.stop()
     }
 }
