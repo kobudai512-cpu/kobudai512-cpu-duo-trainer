@@ -144,6 +144,7 @@ fun ListenContent(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            st.jaProblem?.let { msg -> item { JapaneseVoiceWarning(msg) } }
             // 上部：再生中のプレイリスト名
             item {
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -481,5 +482,30 @@ private fun Cover(p: ListenPattern, modifier: Modifier = Modifier, subtitle: Str
             Modifier.align(Alignment.BottomStart).padding(if (small) 10.dp else 18.dp),
             color = Color.White.copy(alpha = 0.9f), fontSize = if (small) 11.sp else 15.sp,
         )
+    }
+}
+
+/** 日本語を読み上げられないときの案内。端末の「日本語の音声を入れる」画面を開ける。 */
+@Composable
+private fun JapaneseVoiceWarning(msg: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.material3.Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(msg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
+                androidx.compose.material3.TextButton(onClick = {
+                    val install = android.content.Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val settings = android.content.Intent("com.android.settings.TTS_SETTINGS")
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(install) }.recoverCatching { context.startActivity(settings) }
+                }) { Text("日本語の音声を入れる") }
+                androidx.compose.material3.TextButton(onClick = { ListenController.recheckJapanese() }) { Text("もう一度試す") }
+            }
+        }
     }
 }
