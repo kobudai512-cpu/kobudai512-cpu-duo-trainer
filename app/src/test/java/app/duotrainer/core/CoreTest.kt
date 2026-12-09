@@ -221,14 +221,29 @@ class CoreTest {
         assertEquals(listOf("英日英", "英日", "日英", "英"), ListenPattern.entries.map { it.short })
         assertEquals(listOf(ListenStep.EN, ListenStep.JA), ListenPattern.EN_JA.steps)
         assertEquals(ListenStep.THINK, ListenPattern.JA_EN.steps[1])      // 日本語のあとに考える間
-        // シャッフルしても今の文が先頭で、全部の文が 1 回ずつ
-        val items = (1..20).toList()
-        val sh = ListenOrder.shuffled(items, 4, kotlin.random.Random(3))
-        assertEquals(5, sh.first())
-        assertEquals(items.toSet(), sh.toSet())
-        assertEquals(items.size, sh.size)
-        assertTrue(sh != items)
         assertTrue(ListenOrder.thinkMs(1500, "a long sentence") > 1500)
+    }
+
+    @Test fun listenTracksAreSections() {
+        // 文ごとのセクション：Section 1 が 3 文、Section 2 が 2 文、Section 3 が 4 文
+        val secs = listOf(1, 1, 1, 2, 2, 3, 3, 3, 3)
+        val t = ListenOrder.tracks(secs)
+        assertEquals(listOf(1, 2, 3), t.map { it.section })
+        assertEquals(listOf(0, 3, 5), t.map { it.start })
+        // 次へ：次のセクションの頭、最後なら最初へ
+        assertEquals(3, ListenOrder.nextTrackStart(secs, 1))
+        assertEquals(0, ListenOrder.nextTrackStart(secs, 7))
+        // 前へ：途中なら今のセクションの頭、頭なら前のセクション
+        assertEquals(3, ListenOrder.prevTrackStart(secs, 4))
+        assertEquals(0, ListenOrder.prevTrackStart(secs, 3))
+        assertEquals(5, ListenOrder.prevTrackStart(secs, 0))
+        // シャッフルはセクションの順番だけ。今のセクションが先頭、中の文の順番はそのまま
+        val items = secs.indices.map { "s${secs[it]}-$it" }
+        val sh = ListenOrder.shuffleTracks(items, secs, 4, kotlin.random.Random(2))
+        assertEquals(listOf("s2-3", "s2-4"), sh.take(2))
+        assertEquals(items.toSet(), sh.toSet())
+        val shSecs = sh.map { it.substringBefore('-').drop(1).toInt() }
+        assertEquals(3, ListenOrder.tracks(shSecs).size)   // セクションはばらばらにならない
     }
 
     @Test fun srsReadsOldRecords() {

@@ -170,8 +170,8 @@ fun HomeScreen(state: UiState, vm: AppViewModel, open: (Route) -> Unit) {
                     }
                     Spacer(Modifier.height(6.dp))
                     TextButton(onClick = {
-                        vm.startListening("Section ${user.lastSection}", deck.sentencesIn(user.lastSection)) { open(Route.Listen) }
-                    }) { Text("Section ${user.lastSection}") }
+                        vm.listenFrom(user.lastSection) { open(Route.Listen) }
+                    }) { Text("Section ${user.lastSection} から") }
                     TextButton(onClick = {
                         vm.startListening("苦手な例文", planner.weakSentences().shuffled()) { open(Route.Listen) }
                     }) { Text("苦手な例文 $weakCount") }

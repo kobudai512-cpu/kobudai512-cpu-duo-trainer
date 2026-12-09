@@ -7,7 +7,9 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,13 +28,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -57,10 +57,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -90,101 +94,129 @@ private fun phaseLabel(phase: String) = when (phase) {
     else -> ""
 }
 
-/** 聞き流し：音楽アプリのような再生画面。流し方（英日英・英日・日英…）をプレイリストとして切り替える。 */
+/** 「曲」の一覧に出すセクション（まだ再生していないときは教材から作る）。 */
+data class LibraryTrack(val section: Int, val count: Int, val firstEn: String)
+
+/**
+ * 聞く（下のタブ）：音楽アプリのような再生画面。
+ * 流し方（英日英・英日・日英…）が「プレイリスト」、セクションが「曲」。
+ */
 @Composable
-fun ListenScreen(state: UiState, vm: AppViewModel, back: () -> Unit) {
+fun ListenScreen(state: UiState, vm: AppViewModel) {
     val st by ListenController.state.collectAsState()
     // Android 13 以降は通知の許可がないと、画面を消したときの操作パネルが出ない
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Unit) { if (Build.VERSION.SDK_INT >= 33) notify.launch(Manifest.permission.POST_NOTIFICATIONS) }
-    ListenContent(st, starred = { it in state.user.bookmarks }, onStar = vm::toggleBookmark, back = back)
+    val deck = state.deck
+    val library = remember(deck) {
+        deck?.sections?.map { sec -> deck.sentencesIn(sec).let { LibraryTrack(sec, it.size, it.firstOrNull()?.en.orEmpty()) } }.orEmpty()
+    }
+    ListenContent(
+        st, library,
+        starred = { it in state.user.bookmarks }, onStar = vm::toggleBookmark,
+        onPlaySection = { vm.listenFrom(it) },
+    )
 }
 
 @Composable
-fun ListenContent(st: ListenState, starred: (Int) -> Boolean, onStar: (Int) -> Unit, back: () -> Unit) {
+fun ListenContent(
+    st: ListenState,
+    library: List<LibraryTrack>,
+    starred: (Int) -> Boolean,
+    onStar: (Int) -> Unit,
+    onPlaySection: (Int) -> Unit,
+) {
     var hideEn by remember { mutableStateOf(false) }
     var hideJa by remember { mutableStateOf(false) }
-    val list = rememberLazyListState()
     val bg = MaterialTheme.colorScheme.background
     val top = st.pattern.colors().first()
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    val tracks = st.tracks
+    val track = st.track
 
     Box(
         Modifier.fillMaxSize().background(Brush.verticalGradient(0f to top.copy(alpha = 0.55f), 0.45f to bg, 1f to bg)),
     ) {
         LazyColumn(
-            Modifier.fillMaxSize(), state = list,
+            Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 上部：閉じる・再生中のプレイリスト名
+            // 上部：再生中のプレイリスト名
             item {
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = back) { Icon(Icons.Rounded.KeyboardArrowDown, "閉じる", Modifier.size(30.dp)) }
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.width(48.dp))
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("再生中のプレイリスト", style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(if (st.active) "${st.pattern.label} · ${st.title}" else st.pattern.label,
-                            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
+                        Text(if (st.active) "再生中のプレイリスト" else "プレイリスト", style = MaterialTheme.typography.labelSmall, color = dim)
+                        Text(st.pattern.label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     }
-                    if (st.active) IconButton(onClick = { ListenController.stop(); back() }) { Icon(Icons.Rounded.Stop, "停止") }
+                    if (st.active) IconButton(onClick = { ListenController.stop() }) { Icon(Icons.Rounded.Stop, "停止") }
                     else Spacer(Modifier.width(48.dp))
                 }
             }
 
-            if (!st.active) {
-                item {
-                    Text(
-                        "聞き流しは止まっています。ホーム・教材・ブックマークの「聞き流し」から始めてください。下のプレイリストで流し方を先に選んでおけます。",
-                        Modifier.padding(vertical = 24.dp), style = MaterialTheme.typography.bodyLarge,
-                    )
+            // ジャケット（左右にスワイプで前後のセクションへ）
+            item {
+                Spacer(Modifier.height(8.dp))
+                SwipeCover(
+                    st.pattern, subtitle = track?.let { "Section ${it.section}" } ?: "セクションを選んでください",
+                    enabled = st.active && tracks.size > 1,
+                    onNext = { ListenController.next() },
+                    onPrev = {
+                        val k = st.trackIndex
+                        ListenController.jumpTo(tracks[(k - 1 + tracks.size) % tracks.size].start)
+                    },
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 340.dp).aspectRatio(1f),
+                )
+                Spacer(Modifier.height(20.dp))
+            }
+
+            // 曲名＝セクション、その下に今の例文
+            item {
+                Column(Modifier.fillMaxWidth()) {
+                    Text(track?.let { "Section ${it.section}" } ?: "まだ再生していません",
+                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(if (track != null) "DUO 3.0 · ${st.pattern.label} · ${track.size} 文" else "下の「曲」からセクションを選ぶと再生が始まります",
+                        style = MaterialTheme.typography.bodyMedium, color = dim)
                 }
-                item { PlaylistRow(st) }
-                return@LazyColumn
-            }
-
-            val item = st.current
-            // ジャケット
-            item {
-                Spacer(Modifier.height(12.dp))
-                Cover(st.pattern, subtitle = item?.let { "Section ${it.section}" }.orEmpty(),
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 340.dp).aspectRatio(1f))
-                Spacer(Modifier.height(24.dp))
-            }
-
-            // 曲名の代わりに英文、アーティスト名の代わりに日本語
-            item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f)) {
-                        Text(if (hideEn) "（英文は非表示・タップで表示）" else item?.en.orEmpty(),
-                            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clickable { hideEn = !hideEn })
-                        Spacer(Modifier.height(4.dp))
-                        Text(if (hideJa) "（日本語は非表示・タップで表示）" else item?.ja.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.clickable { hideJa = !hideJa })
-                    }
-                    if (item != null) {
+                val item = st.current
+                if (item != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.7f)).padding(12.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(if (hideEn) "（英文は非表示・タップで表示）" else item.en,
+                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { hideEn = !hideEn })
+                            Spacer(Modifier.height(4.dp))
+                            Text(if (hideJa) "（日本語は非表示・タップで表示）" else item.ja,
+                                style = MaterialTheme.typography.bodyMedium, color = dim,
+                                modifier = Modifier.clickable { hideJa = !hideJa })
+                        }
                         val on = starred(item.sentenceId)
                         IconButton(onClick = { onStar(item.sentenceId) }) {
                             Icon(if (on) Icons.Rounded.Star else Icons.Rounded.StarBorder, "ブックマーク",
-                                tint = if (on) StatusPalette.current.streak else MaterialTheme.colorScheme.onSurfaceVariant)
+                                tint = if (on) StatusPalette.current.streak else dim)
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
             }
 
-            // シークバー（何文目か）
-            item {
+            // シークバー：曲（セクション）の中の何文目か
+            if (track != null) item {
                 var dragging by remember { mutableStateOf(false) }
                 var pos by remember { mutableFloatStateOf(0f) }
-                val max = (st.items.size - 1).coerceAtLeast(1).toFloat()
+                val inTrack = st.index - track.start
                 Slider(
-                    value = if (dragging) pos else st.index.toFloat(),
+                    value = if (dragging) pos else inTrack.toFloat(),
                     onValueChange = { dragging = true; pos = it },
-                    onValueChangeFinished = { ListenController.jumpTo(pos.toInt()); dragging = false },
-                    valueRange = 0f..max,
+                    onValueChangeFinished = { ListenController.jumpTo(track.start + pos.toInt()); dragging = false },
+                    valueRange = 0f..(track.size - 1).coerceAtLeast(1).toFloat(),
+                    enabled = track.size > 1,
                     colors = SliderDefaults.colors(
                         thumbColor = MaterialTheme.colorScheme.onSurface,
                         activeTrackColor = MaterialTheme.colorScheme.onSurface,
@@ -192,25 +224,24 @@ fun ListenContent(st: ListenState, starred: (Int) -> Boolean, onStar: (Int) -> U
                     ),
                 )
                 Row(Modifier.fillMaxWidth()) {
-                    val shown = if (dragging) pos.toInt() else st.index
-                    Text("No.${st.items.getOrNull(shown)?.sentenceId ?: ""}", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    val shown = if (dragging) pos.toInt() else inTrack
+                    Text("No.${st.items.getOrNull(track.start + shown)?.sentenceId ?: ""}", style = MaterialTheme.typography.labelSmall,
+                        color = dim, modifier = Modifier.weight(1f))
                     Text(phaseLabel(st.phase), style = MaterialTheme.typography.labelSmall, color = top)
-                    Text("${shown + 1} / ${st.items.size}", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+                    Text("${shown + 1} / ${track.size} 文", style = MaterialTheme.typography.labelSmall,
+                        color = dim, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
                 }
             }
 
             // 操作ボタン：シャッフル・前・再生・次・くり返し
-            item {
-                val dim = MaterialTheme.colorScheme.onSurfaceVariant
+            if (st.active) item {
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { ListenController.toggleShuffle() }) {
                         Icon(Icons.Rounded.Shuffle, if (st.shuffle) "シャッフル オン" else "シャッフル オフ", tint = if (st.shuffle) top else dim)
                     }
                     IconButton(onClick = { ListenController.prev() }, modifier = Modifier.size(56.dp)) {
-                        Icon(Icons.Rounded.SkipPrevious, "前へ", Modifier.size(40.dp))
+                        Icon(Icons.Rounded.SkipPrevious, "前のセクション", Modifier.size(40.dp))
                     }
                     Box(
                         Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface)
@@ -221,7 +252,7 @@ fun ListenContent(st: ListenState, starred: (Int) -> Boolean, onStar: (Int) -> U
                             if (st.playing) "一時停止" else "再生", Modifier.size(40.dp), tint = MaterialTheme.colorScheme.surface)
                     }
                     IconButton(onClick = { ListenController.next() }, modifier = Modifier.size(56.dp)) {
-                        Icon(Icons.Rounded.SkipNext, "次へ", Modifier.size(40.dp))
+                        Icon(Icons.Rounded.SkipNext, "次のセクション", Modifier.size(40.dp))
                     }
                     IconButton(onClick = { ListenController.setLoop(!st.loop) }) {
                         Icon(Icons.Rounded.Repeat, if (st.loop) "最初から繰り返す オン" else "最初から繰り返す オフ", tint = if (st.loop) top else dim)
@@ -231,6 +262,28 @@ fun ListenContent(st: ListenState, starred: (Int) -> Boolean, onStar: (Int) -> U
 
             // プレイリスト（流し方）
             item { PlaylistRow(st) }
+
+            // 曲＝セクション
+            item {
+                Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("曲（セクション）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    if (st.shuffle) Text("シャッフル中", style = MaterialTheme.typography.labelMedium, color = top)
+                }
+            }
+            if (st.active) {
+                items(tracks.size) { k ->
+                    val t = tracks[k]
+                    TrackRow(t.section, "${t.size} 文 · ${st.items[t.start].en}", now = k == st.trackIndex, color = top) {
+                        ListenController.jumpTo(t.start)
+                        if (!st.playing) ListenController.play()
+                    }
+                }
+            } else {
+                items(library.size) { k ->
+                    val t = library[k]
+                    TrackRow(t.section, "${t.count} 文 · ${t.firstEn}", now = false, color = top) { onPlaySection(t.section) }
+                }
+            }
 
             // 細かい設定
             item {
@@ -246,44 +299,67 @@ fun ListenContent(st: ListenState, starred: (Int) -> Boolean, onStar: (Int) -> U
                         Text("間 ${"%.1f".format(st.gapSec)}秒", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(76.dp))
                         Slider(value = st.gapSec, onValueChange = { ListenController.setGap((it * 2).toInt() / 2f) }, valueRange = 0.5f..5f)
                     }
-                    Text("英文・日本語はタップで隠せます。画面を消しても再生は続き、通知から操作できます。",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            // 次に再生
-            item {
-                Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("次に再生", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    if (st.shuffle) Text("シャッフル中", style = MaterialTheme.typography.labelMedium, color = top)
-                }
-            }
-            val multi = st.items.any { it.section != st.items[0].section }
-            itemsIndexed(st.items) { i, it ->
-                val now = i == st.index
-                if (multi && !st.shuffle && (i == 0 || st.items[i - 1].section != it.section)) {
-                    Text("Section ${it.section}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp))
-                }
-                Row(
-                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
-                        .clickable { ListenController.jumpTo(i) }.padding(vertical = 8.dp, horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.width(44.dp), contentAlignment = Alignment.CenterStart) {
-                        if (now) Icon(Icons.Rounded.GraphicEq, "再生中", tint = top)
-                        else Text("${it.sentenceId}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(it.en, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = if (now) top else MaterialTheme.colorScheme.onSurface, fontWeight = if (now) FontWeight.Bold else null)
-                        Text(it.ja, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    Text("ジャケットを左右にスワイプすると、次・前のセクションへ。英文・日本語はタップで隠せます。画面を消しても再生は続き、通知から操作できます。",
+                        style = MaterialTheme.typography.labelSmall, color = dim)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun TrackRow(section: Int, sub: String, now: Boolean, color: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onClick).padding(vertical = 8.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterStart) {
+            if (now) Icon(Icons.Rounded.GraphicEq, "再生中", tint = color)
+            else Text("$section", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(Modifier.weight(1f)) {
+            Text("Section $section", style = MaterialTheme.typography.bodyLarge,
+                color = if (now) color else MaterialTheme.colorScheme.onSurface, fontWeight = if (now) FontWeight.Bold else FontWeight.Medium)
+            Text(sub, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** 左右にスワイプできるジャケット。左へ＝次のセクション、右へ＝前のセクション。 */
+@Composable
+private fun SwipeCover(
+    p: ListenPattern, subtitle: String, enabled: Boolean,
+    onNext: () -> Unit, onPrev: () -> Unit, modifier: Modifier = Modifier,
+) {
+    val offset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    Cover(
+        p, subtitle = subtitle,
+        modifier = modifier
+            .graphicsLayer {
+                translationX = offset.value
+                alpha = 1f - (kotlin.math.abs(offset.value) / (size.width.coerceAtLeast(1f) * 1.5f)).coerceIn(0f, 0.6f)
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                val threshold = size.width * 0.25f
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        val v = offset.value
+                        scope.launch {
+                            when {
+                                v < -threshold -> { onNext(); offset.snapTo(size.width * 0.3f) }
+                                v > threshold -> { onPrev(); offset.snapTo(-size.width * 0.3f) }
+                            }
+                            offset.animateTo(0f)
+                        }
+                    },
+                    onDragCancel = { scope.launch { offset.animateTo(0f) } },
+                    onHorizontalDrag = { change, dx -> change.consume(); scope.launch { offset.snapTo(offset.value + dx) } },
+                )
+            },
+    )
 }
 
 /** 流し方を選ぶプレイリストの横並び。タップするとすぐ切り替わる。 */

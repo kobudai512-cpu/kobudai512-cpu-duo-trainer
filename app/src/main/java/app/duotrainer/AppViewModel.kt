@@ -295,7 +295,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- 聞き流し ----------
 
     /** 例文の並びを、CD 音声の区間つきの聞き流しリストにして再生を始める。 */
-    fun startListening(title: String, sentences: List<Sentence>, onReady: () -> Unit = {}) = viewModelScope.launch {
+    fun startListening(title: String, sentences: List<Sentence>, startIndex: Int = 0, onReady: () -> Unit = {}) = viewModelScope.launch {
         if (sentences.isEmpty()) { toast("聞き流す例文がありません"); return@launch }
         val user = _state.value.user
         val useCd = user.settings.audioSource == AudioSource.CD
@@ -312,8 +312,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         _state.update { it.copy(busy = null) }
         player.stop()
-        app.duotrainer.listen.ListenController.start(getApplication(), title, items, user.settings.speed)
+        app.duotrainer.listen.ListenController.start(getApplication(), title, items, user.settings.speed, startIndex)
         onReady()
+    }
+
+    /** DUO 全体を Section 順に並べ、[section] から聞き始める（曲＝セクション）。 */
+    fun listenFrom(section: Int, onReady: () -> Unit = {}) {
+        val deck = _state.value.deck ?: return
+        val all = deck.sections.flatMap { deck.sentencesIn(it) }
+        val at = all.indexOfFirst { it.section == section }.coerceAtLeast(0)
+        startListening("DUO 3.0", all, at, onReady)
     }
 
     // ---------- 音声 ----------

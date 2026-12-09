@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
@@ -68,6 +69,7 @@ sealed interface Route {
 private enum class Tab(val route: Route, val label: String, val icon: ImageVector) {
     HOME(Route.Home, "ホーム", Icons.Rounded.Home),
     BOOK(Route.Sections, "教材", Icons.AutoMirrored.Rounded.MenuBook),
+    LISTEN(Route.Listen, "聞く", Icons.Rounded.Headphones),
     STATS(Route.Stats, "記録", Icons.Rounded.BarChart),
     SETTINGS(Route.Settings, "設定", Icons.Rounded.Settings),
 }
@@ -161,7 +163,7 @@ fun App(vm: AppViewModel) {
                     is Route.AudioTune -> AudioTuneScreen(r.section, state, vm, back = ::back)
                     Route.Search -> SearchScreen(state, vm, open = ::go, back = ::back)
                     Route.Bookmarks -> BookmarksScreen(state, vm, open = ::go, back = ::back)
-                    Route.Listen -> ListenScreen(state, vm, back = ::back)
+                    Route.Listen -> ListenScreen(state, vm)
                 }
             }
         }

@@ -12,6 +12,7 @@ import android.speech.tts.UtteranceProgressListener
 import app.duotrainer.core.ListenOrder
 import app.duotrainer.core.ListenPattern
 import app.duotrainer.core.ListenStep
+import app.duotrainer.core.ListenTrack
 import app.duotrainer.core.Segment
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -58,6 +59,10 @@ data class ListenState(
 ) {
     val active: Boolean get() = items.isNotEmpty()
     val current: ListenItem? get() = items.getOrNull(index)
+    /** 「曲」＝セクションごとのまとまり。 */
+    val tracks: List<ListenTrack> get() = ListenOrder.tracks(items.map { it.section })
+    val trackIndex: Int get() = ListenOrder.trackOf(tracks, index)
+    val track: ListenTrack? get() = tracks.getOrNull(trackIndex)
 }
 
 /**
@@ -73,14 +78,17 @@ object ListenController {
     private val _state = MutableStateFlow(ListenState())
     val state: StateFlow<ListenState> = _state
 
-    fun start(context: Context, title: String, items: List<ListenItem>, speed: Float) {
+    fun start(context: Context, title: String, items: List<ListenItem>, speed: Float, startIndex: Int = 0) {
         if (items.isEmpty()) return
         val ctx = context.applicationContext
         appContext = ctx
         if (audio == null) audio = ListenAudio(ctx)
+        val at = startIndex.coerceIn(0, items.lastIndex)
         _state.update {
-            it.copy(title = title, items = if (it.shuffle) ListenOrder.shuffled(items, 0) else items,
-                original = items, index = 0, speed = speed)
+            if (it.shuffle) it.copy(title = title, items = ListenOrder.shuffleTracks(items, items.map { x -> x.section }, at),
+                original = items, index = at - (ListenOrder.tracks(items.map { x -> x.section }).let { t -> t[ListenOrder.trackOf(t, at)].start }),
+                speed = speed)
+            else it.copy(title = title, items = items, original = items, index = at, speed = speed)
         }
         val intent = Intent(ctx, ListenService::class.java)
         if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(intent) else ctx.startService(intent)
@@ -109,8 +117,12 @@ object ListenController {
         if (_state.value.playing) play()
     }
 
-    fun next() = jumpTo(_state.value.index + 1)
-    fun prev() = jumpTo(_state.value.index - 1)
+    private fun sections() = _state.value.items.map { it.section }
+
+    /** 次の曲（次のセクションの頭）。 */
+    fun next() = jumpTo(ListenOrder.nextTrackStart(sections(), _state.value.index))
+    /** 前へ：セクションの途中なら頭から、頭なら前のセクション。 */
+    fun prev() = jumpTo(ListenOrder.prevTrackStart(sections(), _state.value.index))
 
     fun stop() {
         job?.cancel()
@@ -129,11 +141,12 @@ object ListenController {
         if (_state.value.playing) play()
     }
 
-    /** シャッフルの切り替え。今の文はそのままで、その後の順番だけ変わる。 */
+    /** シャッフルの切り替え。今の曲（セクション）はそのままで、その後のセクションの順番だけ変わる。 */
     fun toggleShuffle() {
         _state.update { st ->
             val cur = st.current
-            if (!st.shuffle) st.copy(shuffle = true, items = ListenOrder.shuffled(st.items, st.index), index = 0)
+            val inTrack = st.index - (st.track?.start ?: 0)
+            if (!st.shuffle) st.copy(shuffle = true, items = ListenOrder.shuffleTracks(st.items, st.items.map { it.section }, st.index), index = inTrack)
             else {
                 val back = st.original.ifEmpty { st.items }
                 st.copy(shuffle = false, items = back, index = back.indexOf(cur).coerceAtLeast(0))
