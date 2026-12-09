@@ -22,6 +22,9 @@ import app.duotrainer.core.Rating
 import app.duotrainer.core.Scope
 import app.duotrainer.core.StudyMode
 import app.duotrainer.data.UserData
+import app.duotrainer.listen.ListenItem
+import app.duotrainer.listen.ListenState
+import app.duotrainer.ui.screens.ListenContent
 import app.duotrainer.ui.screens.SectionDetailScreen
 import app.duotrainer.ui.screens.SectionsScreen
 import app.duotrainer.ui.screens.StatsScreen
@@ -109,6 +112,14 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage("../docs/screenshots/stats.png")
     }
 
+    @Test fun listen() {
+        val deck = DeckParser.parse(sample)
+        val items = deck.sentences.map { ListenItem(it.id, it.section, it.en, it.ja) }
+        val st = ListenState(title = "Section 1〜3", items = items, index = 1, playing = true, phase = "英語")
+        compose.setContent { DuoTheme { ListenContent(st, starred = { it == 2 }, onStar = {}, back = {}) } }
+        compose.onRoot().captureRoboImage("../docs/screenshots/listen.png")
+    }
+
     private fun session(mode: StudyMode, id: Int): Session {
         val deck = DeckParser.parse(sample)
         val qs = listOf(Question(Keys.sentence(id), mode, sentence = deck.sentence(id)!!), Question(Keys.sentence(5), mode, sentence = deck.sentence(5)!!))
@@ -120,7 +131,7 @@ class ScreenshotTest {
         compose.setContent { DuoTheme { StudyScreen(vm.state.value, vm) } }
         compose.onNode(hasSetTextAction()).performTextInput("Never give up your dream no matter what")
         compose.onRoot().captureRoboImage("../docs/screenshots/free_question.png")
-        compose.onNodeWithText("たぶん").performClick()  // 自信度を選ぶと答えが出る
+        compose.onNodeWithText("答え合わせ").performClick()
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("../docs/screenshots/free_answer.png")
     }

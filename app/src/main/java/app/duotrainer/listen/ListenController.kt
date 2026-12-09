@@ -9,6 +9,9 @@ import android.os.Build
 import android.os.PowerManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import app.duotrainer.core.ListenOrder
+import app.duotrainer.core.ListenPattern
+import app.duotrainer.core.ListenStep
 import app.duotrainer.core.Segment
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -36,13 +39,6 @@ data class ListenItem(
     val segment: Segment? = null,
 )
 
-/** 1 文をどう流すか。 */
-enum class ListenPattern(val label: String) {
-    EN_JA_EN("英→日→英"),
-    JA_EN("日→英（考えてから）"),
-    EN("英語だけ"),
-}
-
 data class ListenState(
     val title: String = "",
     val items: List<ListenItem> = emptyList(),
@@ -56,6 +52,9 @@ data class ListenState(
     val gapSec: Float = 1.5f,
     val loop: Boolean = true,
     val speed: Float = 1.0f,
+    /** シャッフル中か。元の順番は [original] に残す。 */
+    val shuffle: Boolean = false,
+    val original: List<ListenItem> = emptyList(),
 ) {
     val active: Boolean get() = items.isNotEmpty()
     val current: ListenItem? get() = items.getOrNull(index)
@@ -79,7 +78,10 @@ object ListenController {
         val ctx = context.applicationContext
         appContext = ctx
         if (audio == null) audio = ListenAudio(ctx)
-        _state.update { it.copy(title = title, items = items, index = 0, speed = speed) }
+        _state.update {
+            it.copy(title = title, items = if (it.shuffle) ListenOrder.shuffled(items, 0) else items,
+                original = items, index = 0, speed = speed)
+        }
         val intent = Intent(ctx, ListenService::class.java)
         if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(intent) else ctx.startService(intent)
         play()
@@ -115,12 +117,29 @@ object ListenController {
         audio?.stop()
         _state.value = ListenState(
             pattern = _state.value.pattern, repeat = _state.value.repeat,
-            gapSec = _state.value.gapSec, loop = _state.value.loop,
+            gapSec = _state.value.gapSec, loop = _state.value.loop, shuffle = _state.value.shuffle,
         )
         appContext?.let { it.stopService(Intent(it, ListenService::class.java)) }
     }
 
-    fun setPattern(p: ListenPattern) = _state.update { it.copy(pattern = p) }
+    /** プレイリストを切り替える。再生中なら今の文の頭から新しい流し方で流し直す。 */
+    fun setPattern(p: ListenPattern) {
+        if (_state.value.pattern == p) return
+        _state.update { it.copy(pattern = p) }
+        if (_state.value.playing) play()
+    }
+
+    /** シャッフルの切り替え。今の文はそのままで、その後の順番だけ変わる。 */
+    fun toggleShuffle() {
+        _state.update { st ->
+            val cur = st.current
+            if (!st.shuffle) st.copy(shuffle = true, items = ListenOrder.shuffled(st.items, st.index), index = 0)
+            else {
+                val back = st.original.ifEmpty { st.items }
+                st.copy(shuffle = false, items = back, index = back.indexOf(cur).coerceAtLeast(0))
+            }
+        }
+    }
     fun setRepeat(n: Int) = _state.update { it.copy(repeat = n.coerceIn(1, 5)) }
     fun setGap(sec: Float) = _state.update { it.copy(gapSec = sec) }
     fun setLoop(on: Boolean) = _state.update { it.copy(loop = on) }
@@ -139,19 +158,15 @@ object ListenController {
             repeat(st.repeat) {
                 val s = _state.value
                 val gap = (s.gapSec * 1000).toLong()
-                when (s.pattern) {
-                    ListenPattern.EN_JA_EN -> {
-                        english(a, item, s.speed); pause(gap)
-                        japanese(a, item, s.speed); pause(gap)
-                        english(a, item, s.speed); pause(gap)
-                    }
-                    ListenPattern.JA_EN -> {
-                        japanese(a, item, s.speed)
+                val steps = s.pattern.steps
+                steps.forEachIndexed { k, step ->
+                    when (step) {
+                        ListenStep.EN -> english(a, item, s.speed)
+                        ListenStep.JA -> japanese(a, item, s.speed)
                         // 英文を思い出す時間（文の長さに合わせて少し長め）
-                        pause(gap + item.en.length * 40L)
-                        english(a, item, s.speed); pause(gap)
+                        ListenStep.THINK -> pause(ListenOrder.thinkMs(gap, item.en))
                     }
-                    ListenPattern.EN -> { english(a, item, s.speed); pause(gap) }
+                    if (step != ListenStep.THINK && steps.getOrNull(k + 1) != ListenStep.THINK) pause(gap)
                 }
             }
             i++

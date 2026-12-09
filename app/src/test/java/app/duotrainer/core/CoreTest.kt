@@ -216,6 +216,21 @@ class CoreTest {
         assertEquals(setOf(Category.NEW, Category.WEAK, Category.HARD, Category.GOOD), Category.entries.toSet())
     }
 
+    @Test fun listenPatternsAndShuffle() {
+        // プレイリスト（流し方）は 英日英・英日・日英・英だけ
+        assertEquals(listOf("英日英", "英日", "日英", "英"), ListenPattern.entries.map { it.short })
+        assertEquals(listOf(ListenStep.EN, ListenStep.JA), ListenPattern.EN_JA.steps)
+        assertEquals(ListenStep.THINK, ListenPattern.JA_EN.steps[1])      // 日本語のあとに考える間
+        // シャッフルしても今の文が先頭で、全部の文が 1 回ずつ
+        val items = (1..20).toList()
+        val sh = ListenOrder.shuffled(items, 4, kotlin.random.Random(3))
+        assertEquals(5, sh.first())
+        assertEquals(items.toSet(), sh.toSet())
+        assertEquals(items.size, sh.size)
+        assertTrue(sh != items)
+        assertTrue(ListenOrder.thinkMs(1500, "a long sentence") > 1500)
+    }
+
     @Test fun srsReadsOldRecords() {
         val old = Progress(stage = 2, due = 10, last = Rating.GOOD, reps = 2)
         assertTrue(Srs.review(old, Rating.GOOD, 10).due - 10 >= 14)
