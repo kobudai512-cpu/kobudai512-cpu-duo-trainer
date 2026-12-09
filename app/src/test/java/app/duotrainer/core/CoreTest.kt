@@ -246,6 +246,31 @@ class CoreTest {
         assertEquals(3, ListenOrder.tracks(shSecs).size)   // セクションはばらばらにならない
     }
 
+    @Test fun listenQueuePlaysFirstThenResumes() {
+        // Section 1(0,1) 2(2,3) 3(4) 4(5,6)
+        val secs = listOf(1, 1, 2, 2, 3, 4, 4)
+        fun adv(c: ListenCursor, skip: Boolean = false, loop: Boolean = true) = ListenOrder.advance(secs, c, skip, loop)
+        // キューが空なら、セクションの中は 1 文ずつ、終わったら次のセクション
+        assertEquals(1, adv(ListenCursor(0))!!.index)
+        assertEquals(2, adv(ListenCursor(1))!!.index)
+        // Section 1 を聞いている途中で Section 4 をキューに入れる → Section 1 が終わったら Section 4、そのあと Section 2 に戻る
+        var c = ListenCursor(1, queue = listOf(4))
+        c = adv(c)!!; assertEquals(5, c.index); assertEquals(2, c.resume)
+        c = adv(c)!!; assertEquals(6, c.index)
+        c = adv(c)!!; assertEquals(2, c.index); assertEquals(null, c.resume)
+        // キューに 2 つ → 入れた順に流してから元の続き
+        c = ListenCursor(0, queue = listOf(4, 3))
+        c = adv(c, skip = true)!!; assertEquals(5, c.index)
+        c = adv(c, skip = true)!!; assertEquals(4, c.index)
+        c = adv(c, skip = true)!!; assertEquals(2, c.index)
+        // 最後のセクションで繰り返しオフなら止まる。キューがあればそれを流してから止まる
+        assertNull(adv(ListenCursor(6), loop = false))
+        c = adv(ListenCursor(6, queue = listOf(2)), loop = false)!!
+        assertEquals(2, c.index)
+        assertEquals(3, adv(c, loop = false)!!.index)
+        assertNull(adv(ListenCursor(3, resume = -1), loop = false))   // キューを流し終わったら止まる
+    }
+
     @Test fun srsReadsOldRecords() {
         val old = Progress(stage = 2, due = 10, last = Rating.GOOD, reps = 2)
         assertTrue(Srs.review(old, Rating.GOOD, 10).due - 10 >= 14)

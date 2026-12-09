@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import app.duotrainer.core.ListenCursor
 import app.duotrainer.core.ListenOrder
 import app.duotrainer.core.ListenPattern
 import app.duotrainer.core.ListenStep
@@ -56,6 +57,10 @@ data class ListenState(
     /** シャッフル中か。元の順番は [original] に残す。 */
     val shuffle: Boolean = false,
     val original: List<ListenItem> = emptyList(),
+    /** 再生キュー（右スワイプで「次に再生」に入れたセクション番号。先頭から優先） */
+    val queue: List<Int> = emptyList(),
+    /** キューを流し終わったら戻る位置（ListenCursor.resume） */
+    val resume: Int? = null,
 ) {
     val active: Boolean get() = items.isNotEmpty()
     val current: ListenItem? get() = items.getOrNull(index)
@@ -113,14 +118,29 @@ object ListenController {
     fun jumpTo(index: Int) {
         val n = _state.value.items.size
         if (n == 0) return
-        _state.update { it.copy(index = ((index % n) + n) % n) }
+        // 自分で選んだ所へ飛んだら、キューのあとはそこからの続きを流す
+        _state.update { it.copy(index = ((index % n) + n) % n, resume = null) }
         if (_state.value.playing) play()
     }
 
+    /** 右スワイプ：セクションを再生キューに入れる（今のセクションが終わったら優先して流す）。 */
+    fun addToQueue(section: Int) = _state.update { it.copy(queue = it.queue + section) }
+
+    fun removeFromQueue(position: Int) = _state.update {
+        it.copy(queue = it.queue.filterIndexed { i, _ -> i != position })
+    }
+
+    private fun cursor(st: ListenState) = ListenCursor(st.index, st.queue, st.resume)
+
     private fun sections() = _state.value.items.map { it.section }
 
-    /** 次の曲（次のセクションの頭）。 */
-    fun next() = jumpTo(ListenOrder.nextTrackStart(sections(), _state.value.index))
+    /** 次の曲。キューがあればそれを、なければ次のセクションの頭。 */
+    fun next() {
+        val st = _state.value
+        val c = ListenOrder.advance(sections(), cursor(st), skipTrack = true, loop = true) ?: return
+        _state.update { it.copy(index = c.index, queue = c.queue, resume = c.resume) }
+        if (_state.value.playing) play()
+    }
     /** 前へ：セクションの途中なら頭から、頭なら前のセクション。 */
     fun prev() = jumpTo(ListenOrder.prevTrackStart(sections(), _state.value.index))
 
@@ -146,10 +166,10 @@ object ListenController {
         _state.update { st ->
             val cur = st.current
             val inTrack = st.index - (st.track?.start ?: 0)
-            if (!st.shuffle) st.copy(shuffle = true, items = ListenOrder.shuffleTracks(st.items, st.items.map { it.section }, st.index), index = inTrack)
+            if (!st.shuffle) st.copy(shuffle = true, items = ListenOrder.shuffleTracks(st.items, st.items.map { it.section }, st.index), index = inTrack, resume = null)
             else {
                 val back = st.original.ifEmpty { st.items }
-                st.copy(shuffle = false, items = back, index = back.indexOf(cur).coerceAtLeast(0))
+                st.copy(shuffle = false, items = back, index = back.indexOf(cur).coerceAtLeast(0), resume = null)
             }
         }
     }
@@ -162,10 +182,7 @@ object ListenController {
         var i = start
         while (coroutineContext.isActive) {
             val st = _state.value
-            if (i >= st.items.size) {
-                if (!st.loop) break
-                i = 0
-            }
+            if (i !in st.items.indices) break
             _state.update { it.copy(index = i) }
             val item = st.items[i]
             repeat(st.repeat) {
@@ -182,7 +199,11 @@ object ListenController {
                     if (step != ListenStep.THINK && steps.getOrNull(k + 1) != ListenStep.THINK) pause(gap)
                 }
             }
-            i++
+            // 次の文：セクションが終わったら、キューのセクションを先に流す
+            val now = _state.value
+            val c = ListenOrder.advance(now.items.map { it.section }, cursor(now), skipTrack = false, loop = now.loop) ?: break
+            _state.update { it.copy(queue = c.queue, resume = c.resume) }
+            i = c.index
         }
         _state.update { it.copy(playing = false, phase = "") }
     }

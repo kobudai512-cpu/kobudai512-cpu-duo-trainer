@@ -32,6 +32,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -271,11 +273,40 @@ fun ListenContent(
                 }
             }
             if (st.active) {
+                // 再生キュー（右スワイプで入れたセクション）
+                if (st.queue.isNotEmpty()) {
+                    item {
+                        Text("再生キュー（次に優先して再生）", style = MaterialTheme.typography.labelLarge, color = top,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp))
+                    }
+                    items(st.queue.size) { q ->
+                        val sec = st.queue[q]
+                        Row(
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+                                .background(top.copy(alpha = 0.10f)).padding(start = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = top, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text("${q + 1}. Section $sec", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { ListenController.removeFromQueue(q) }) { Icon(Icons.Rounded.Close, "キューから外す", tint = dim) }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    item {
+                        Text("曲（セクション）", style = MaterialTheme.typography.labelLarge, color = dim,
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp))
+                    }
+                }
                 items(tracks.size) { k ->
                     val t = tracks[k]
-                    TrackRow(t.section, "${t.size} 文 · ${st.items[t.start].en}", now = k == st.trackIndex, color = top) {
-                        ListenController.jumpTo(t.start)
-                        if (!st.playing) ListenController.play()
+                    val queued = st.queue.count { it == t.section }
+                    SwipeToQueue(color = top, onQueue = { ListenController.addToQueue(t.section) }) {
+                        TrackRow(t.section, "${t.size} 文 · ${st.items[t.start].en}", now = k == st.trackIndex, color = top,
+                            badge = if (queued > 0) "キュー" else null) {
+                            ListenController.jumpTo(t.start)
+                            if (!st.playing) ListenController.play()
+                        }
                     }
                 }
             } else {
@@ -299,7 +330,7 @@ fun ListenContent(
                         Text("間 ${"%.1f".format(st.gapSec)}秒", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(76.dp))
                         Slider(value = st.gapSec, onValueChange = { ListenController.setGap((it * 2).toInt() / 2f) }, valueRange = 0.5f..5f)
                     }
-                    Text("ジャケットを左右にスワイプすると、次・前のセクションへ。英文・日本語はタップで隠せます。画面を消しても再生は続き、通知から操作できます。",
+                    Text("ジャケットを左右にスワイプすると、次・前のセクションへ。セクションの行を右にスワイプすると再生キューに入り、今のセクションのあとに優先して流れます。英文・日本語はタップで隠せます。画面を消しても再生は続き、通知から操作できます。",
                         style = MaterialTheme.typography.labelSmall, color = dim)
                 }
             }
@@ -308,9 +339,10 @@ fun ListenContent(
 }
 
 @Composable
-private fun TrackRow(section: Int, sub: String, now: Boolean, color: Color, onClick: () -> Unit) {
+private fun TrackRow(section: Int, sub: String, now: Boolean, color: Color, badge: String? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onClick).padding(vertical = 8.dp, horizontal = 4.dp),
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.background)
+            .clickable(onClick = onClick).padding(vertical = 8.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterStart) {
@@ -323,6 +355,42 @@ private fun TrackRow(section: Int, sub: String, now: Boolean, color: Color, onCl
             Text(sub, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (badge != null) Text(badge, style = MaterialTheme.typography.labelSmall, color = color,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 2.dp))
+    }
+}
+
+/** 右にスワイプすると再生キューに入れる行（音楽アプリと同じ操作）。 */
+@Composable
+private fun SwipeToQueue(color: Color, onQueue: () -> Unit, content: @Composable () -> Unit) {
+    val offset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var width by remember { mutableFloatStateOf(1f) }
+    val reached = offset.value > width * 0.3f
+    Box(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+            .background(if (offset.value > 1f) (if (reached) color else color.copy(alpha = 0.35f)) else Color.Transparent)
+            .pointerInput(Unit) {
+                width = size.width.toFloat()
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (offset.value > size.width * 0.3f) onQueue()
+                        scope.launch { offset.animateTo(0f) }
+                    },
+                    onDragCancel = { scope.launch { offset.animateTo(0f) } },
+                    onHorizontalDrag = { change, dx ->
+                        change.consume()
+                        scope.launch { offset.snapTo((offset.value + dx).coerceIn(0f, size.width * 0.6f)) }
+                    },
+                )
+            },
+    ) {
+        if (offset.value > 1f) Row(Modifier.align(Alignment.CenterStart).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = Color.White)
+            Spacer(Modifier.width(8.dp))
+            Text("キューに追加", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        }
+        Box(Modifier.graphicsLayer { translationX = offset.value }) { content() }
     }
 }
 

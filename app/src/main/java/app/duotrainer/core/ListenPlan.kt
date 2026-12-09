@@ -22,7 +22,41 @@ data class ListenTrack(val section: Int, val start: Int, val size: Int) {
     operator fun contains(index: Int) = index in start until end
 }
 
+/**
+ * 再生位置と再生キュー。[queue] は「次に再生」に入れたセクション（先頭から順に優先して流す）。
+ * [resume] はキューを流し終わったあとに戻る位置（-1 なら止まる、null ならふつうに次へ）。
+ */
+data class ListenCursor(val index: Int, val queue: List<Int> = emptyList(), val resume: Int? = null)
+
 object ListenOrder {
+    /**
+     * 次に流す位置。skipTrack = true は「次へ」ボタン（今のセクションを飛ばす）。
+     * セクションが終わったら、キューに入れたセクションを先に流し、終わったら元の続きに戻る。
+     * 最後まで行って loop でなければ null（止まる）。
+     */
+    fun advance(sections: List<Int>, c: ListenCursor, skipTrack: Boolean, loop: Boolean): ListenCursor? {
+        val t = tracks(sections)
+        if (t.isEmpty()) return null
+        val k = trackOf(t, c.index)
+        if (!skipTrack && c.index + 1 < t[k].end) return c.copy(index = c.index + 1)
+        val q = c.queue.filter { s -> t.any { it.section == s } }
+        if (q.isNotEmpty()) {
+            val target = t.first { it.section == q.first() }
+            val natural = when {
+                k + 1 < t.size -> t[k + 1].start
+                loop -> 0
+                else -> -1
+            }
+            return ListenCursor(target.start, q.drop(1), c.resume ?: natural)
+        }
+        c.resume?.let { return if (it < 0) null else ListenCursor(it) }
+        return when {
+            k + 1 < t.size -> ListenCursor(t[k + 1].start)
+            loop -> ListenCursor(0)
+            else -> null
+        }
+    }
+
     /** 文ごとのセクション番号の並びを、続いている所ごとに「曲」にまとめる。 */
     fun tracks(sections: List<Int>): List<ListenTrack> {
         val out = mutableListOf<ListenTrack>()

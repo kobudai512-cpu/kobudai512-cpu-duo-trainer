@@ -38,6 +38,7 @@ DUO 3.0 の例文を覚えるための**自分用** Android アプリ（Kotlin /
 聞き流しは下のタブ「聞く」（ListenScreen）。音楽アプリ風で、流し方 英日英/英日/日英/英だけ が「プレイリスト」、**セクションが「曲」**。
 曲一覧からセクションを選ぶと DUO 全体を Section 順に並べてそこから再生（vm.listenFrom）。前/次・通知の次へ＝セクション単位、
 シークバー＝セクション内の何文目か、シャッフル＝セクションの順番だけ混ぜる、ジャケットを左右スワイプで次/前のセクション。
+曲の行を右スワイプ＝再生キューに追加（今のセクションが終わったら優先して流し、流し終わったら元の続きへ。ListenOrder.advance / ListenCursor）。
 ロジックは core/ListenPlan.kt（ListenPattern.steps、ListenOrder.tracks/nextTrackStart/prevTrackStart/shuffleTracks）。
 教材画面の上の「セクションを通して聞き流し」カードはユーザーの希望で削除。セクション詳細・ホームからは「ここから聞く」。
 

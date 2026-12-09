@@ -115,7 +115,7 @@ class ScreenshotTest {
     @Test fun listen() {
         val deck = DeckParser.parse(sample)
         val items = deck.sentences.map { ListenItem(it.id, it.section, it.en, it.ja) }
-        val st = ListenState(title = "DUO 3.0", items = items, index = 1, playing = true, phase = "英語")
+        val st = ListenState(title = "DUO 3.0", items = items, index = 1, playing = true, phase = "英語", queue = listOf(3))
         compose.setContent { DuoTheme { ListenContent(st, emptyList(), starred = { it == 2 }, onStar = {}, onPlaySection = {}) } }
         compose.onRoot().captureRoboImage("../docs/screenshots/listen.png")
     }
