@@ -72,7 +72,7 @@ class ScreenshotTest {
         val deck = DeckParser.parse(sample)
         val today = LocalDate.now().toEpochDay()
         val progress = mapOf(
-            Keys.sentence(1) to Progress(stage = 3, due = today + 7, last = Rating.MASTERED, reps = 4, lastDay = today - 1, puzzleDone = true),
+            Keys.sentence(1) to Progress(stage = 3, due = today + 7, last = Rating.GOOD, reps = 4, lastDay = today - 1, puzzleDone = true),
             Keys.sentence(2) to Progress(stage = 1, due = today, last = Rating.GOOD, reps = 2, lastDay = today - 3, puzzleDone = true),
             Keys.sentence(3) to Progress(stage = 0, due = today, last = Rating.WEAK, reps = 1, lastDay = today - 1, puzzleDone = true),
         )

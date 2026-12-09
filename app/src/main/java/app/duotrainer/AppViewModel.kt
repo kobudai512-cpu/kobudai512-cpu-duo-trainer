@@ -8,7 +8,6 @@ import androidx.lifecycle.viewModelScope
 import app.duotrainer.audio.AudioLibrary
 import app.duotrainer.audio.Player
 import app.duotrainer.core.Category
-import app.duotrainer.core.Confidence
 import app.duotrainer.core.DayLog
 import app.duotrainer.core.Deck
 import app.duotrainer.core.Progress
@@ -235,7 +234,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 答え合わせ後の 3 段階評価。 */
-    fun rate(q: Question, rating: Rating, confidence: Confidence?) {
+    fun rate(q: Question, rating: Rating) {
         val session = _state.value.session ?: return
         val now = System.currentTimeMillis()
         val spent = ((now - session.lastAnswerAt) / 1000).coerceIn(1, 180)
@@ -243,7 +242,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         updateUser { u ->
             // その回の中での「もう一度」は確認だけ。復習予定（明日）は変えない。
             val progress = if (q.relearn) u.progress
-            else u.progress + (q.key to Srs.review(u.progress[q.key], rating, confidence, day))
+            else u.progress + (q.key to Srs.review(u.progress[q.key], rating, day))
             val log = u.days[day.toString()] ?: DayLog()
             u.copy(
                 progress = progress,
@@ -280,10 +279,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(session = Session("苦手をもう一度", weak.shuffled(), scope = Scope.Weak, mode = s.mode)) }
     }
 
-    fun preview(q: Question, rating: Rating, confidence: Confidence?): String =
+    fun preview(q: Question, rating: Rating): String =
         if (q.relearn) "確認用（予定は明日）"
         else if (_state.value.user.progress[q.key]?.lastDay == today && rating != Rating.WEAK) "今日はやり済み（予定そのまま）"
-        else Srs.preview(_state.value.user.progress[q.key], rating, confidence, today)
+        else Srs.preview(_state.value.user.progress[q.key], rating, today)
 
     // ---------- ブックマーク ----------
 

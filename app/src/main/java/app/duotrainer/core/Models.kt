@@ -63,15 +63,8 @@ enum class Rating(val label: String) {
     /** 言えたが、機能語や細かい所を間違えた／かなり詰まった */
     HARD("難しい"),
     GOOD("正解"),
+    /** 以前の版の「簡単」。今は選べない。古い記録を読むためだけに残し、「正解」として扱う。 */
     MASTERED("簡単"),
-}
-
-/** 答える前に選ぶ自信度。復習間隔の調整に使う。 */
-@Serializable
-enum class Confidence(val label: String) {
-    LOW("わからない"),
-    MID("たぶん"),
-    HIGH("自信あり"),
 }
 
 /** 1 項目（例文 or 単語）の学習状態。日付は epochDay。 */
@@ -109,7 +102,7 @@ enum class StudyMode(val label: String, val description: String) {
     WORD("単語テスト", "意味から英単語を選ぶ"),
     ;
 
-    /** 和文英訳だけが例文の仕分け（苦手・正解・簡単）に入る本番。ほかのモードは練習。 */
+    /** 和文英訳だけが例文の仕分け（苦手・難しい・正解）に入る本番。ほかのモードは練習。 */
     val isTranslation: Boolean get() = this == FREE || this == SELF
 }
 

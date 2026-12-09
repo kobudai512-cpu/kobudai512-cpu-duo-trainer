@@ -23,14 +23,13 @@ sealed interface Scope {
     data class Custom(val title: String, val ids: List<Int>) : Scope
 }
 
-enum class Category(val label: String) { NEW("未学習"), WEAK("苦手"), HARD("難しい"), GOOD("正解"), MASTERED("簡単") }
+enum class Category(val label: String) { NEW("未学習"), WEAK("苦手"), HARD("難しい"), GOOD("正解") }
 
 fun Progress?.category(): Category = when (this?.last) {
     null -> Category.NEW
     Rating.WEAK -> Category.WEAK
     Rating.HARD -> Category.HARD
-    Rating.GOOD -> Category.GOOD
-    Rating.MASTERED -> Category.MASTERED
+    Rating.GOOD, Rating.MASTERED -> Category.GOOD   // 以前の「簡単」は「正解」にまとめる
 }
 
 /** 出題リストを組み立てる。 */

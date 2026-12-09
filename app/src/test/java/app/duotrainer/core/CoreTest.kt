@@ -136,7 +136,7 @@ class CoreTest {
         var day = 0L
         val gaps = mutableListOf<Long>()
         repeat(5) {
-            val n = Srs.review(p, Rating.GOOD, Confidence.MID, day)
+            val n = Srs.review(p, Rating.GOOD, day)
             gaps += n.due - day; day = n.due; p = n
         }
         assertEquals(listOf(1L, 3L), gaps.take(2))
@@ -146,28 +146,24 @@ class CoreTest {
     }
 
     @Test fun srsWeakResetsAndSlowsDown() {
-        val good = Srs.review(Srs.review(null, Rating.GOOD, Confidence.MID, 0), Rating.GOOD, Confidence.MID, 1)
-        val weak = Srs.review(good, Rating.WEAK, Confidence.MID, 4)
+        val good = Srs.review(Srs.review(null, Rating.GOOD, 0), Rating.GOOD, 1)
+        val weak = Srs.review(good, Rating.WEAK, 4)
         assertEquals(5, weak.due)
         assertTrue(weak.ease < good.ease)
         // 苦手のあと思い出せたら 3 日後（いきなり長くはしない）
-        assertEquals(8, Srs.review(weak, Rating.GOOD, Confidence.MID, 5).due)
-        val low = Srs.review(good, Rating.GOOD, Confidence.LOW, 4)
-        val mid = Srs.review(good, Rating.GOOD, Confidence.MID, 4)
-        val mastered = Srs.review(good, Rating.MASTERED, Confidence.HIGH, 4)
-        assertTrue(low.due < mid.due && mid.due < mastered.due)
+        assertEquals(8, Srs.review(weak, Rating.GOOD, 5).due)
     }
 
     @Test fun srsHardGrowsSlowly() {
         val p8 = Progress(interval = 8, due = 0, last = Rating.GOOD, reps = 3)
-        val hard = Srs.review(p8, Rating.HARD, Confidence.MID, 0)
-        val good = Srs.review(p8, Rating.GOOD, Confidence.MID, 0)
-        val weak = Srs.review(p8, Rating.WEAK, Confidence.MID, 0)
+        val hard = Srs.review(p8, Rating.HARD, 0)
+        val good = Srs.review(p8, Rating.GOOD, 0)
+        val weak = Srs.review(p8, Rating.WEAK, 0)
         assertEquals(10, hard.due)              // 8 × 1.2 ≈ 10 日
         assertTrue(weak.due < hard.due && hard.due < good.due)
         assertTrue(hard.ease < p8.ease)
-        assertEquals(1, Srs.review(null, Rating.HARD, Confidence.MID, 0).due)
-        assertEquals(4, Srs.review(Progress(interval = 3), Rating.HARD, Confidence.MID, 0).due)
+        assertEquals(1, Srs.review(null, Rating.HARD, 0).due)
+        assertEquals(4, Srs.review(Progress(interval = 3), Rating.HARD, 0).due)
     }
 
     @Test fun minorErrorsSuggestHard() {
@@ -180,20 +176,20 @@ class CoreTest {
     @Test fun earlyReviewDoesNotInflateInterval() {
         // day 0 に正解して次は day 8 の文を、day 2 にもう一度正解した
         val p = Progress(interval = 8, due = 8, last = Rating.GOOD, reps = 3, lastDay = 0)
-        val early = Srs.review(p, Rating.GOOD, Confidence.MID, 2)
+        val early = Srs.review(p, Rating.GOOD, 2)
         assertEquals(8, early.due)                       // 予定日より前には戻さないし、20 日に飛ばしもしない
-        val sameDay = Srs.review(p.copy(lastDay = 2, due = 10), Rating.GOOD, Confidence.MID, 2)
+        val sameDay = Srs.review(p.copy(lastDay = 2, due = 10), Rating.GOOD, 2)
         assertEquals(10, sameDay.due)                    // その日のうちのやり直しは予定そのまま
-        val weak = Srs.review(p, Rating.WEAK, Confidence.MID, 2)
+        val weak = Srs.review(p, Rating.WEAK, 2)
         assertEquals(3, weak.due)                        // 苦手なら早くても明日に戻す
     }
 
     @Test fun sameDaySecondTryKeepsWeak() {
-        val weak = Srs.review(null, Rating.WEAK, Confidence.MID, 5)          // 5 日目に苦手
-        val again = Srs.review(weak, Rating.GOOD, Confidence.MID, 5)         // 同じ日にもう一度正解
+        val weak = Srs.review(null, Rating.WEAK, 5)          // 5 日目に苦手
+        val again = Srs.review(weak, Rating.GOOD, 5)         // 同じ日にもう一度正解
         assertEquals(Rating.WEAK, again.last)                                // 色は苦手のまま
         assertEquals(6, again.due)                                           // 予定も明日のまま
-        assertEquals(Rating.GOOD, Srs.review(weak, Rating.GOOD, Confidence.MID, 6).last)  // 翌日なら正解になる
+        assertEquals(Rating.GOOD, Srs.review(weak, Rating.GOOD, 6).last)  // 翌日なら正解になる
         // 今日苦手にした文は、同じ日のセクション学習には出さない
         val deck = DeckParser.parse(sample)
         val p = mapOf(Keys.sentence(1) to weak, Keys.sentence(2) to Progress(due = 9, last = Rating.GOOD, lastDay = 4))
@@ -212,9 +208,17 @@ class CoreTest {
         assertEquals(2, Planner(deck, all, 2).build(Scope.Section(1), StudyMode.SELF, 20, 10).size)   // 何もなければ全部
     }
 
+    @Test fun oldMasteredCountsAsGood() {
+        // 以前の「簡単」の記録は「正解」として扱う（仕分けは 苦手・難しい・正解 の 3 つ）
+        val old = Progress(interval = 8, due = 8, last = Rating.MASTERED, reps = 3, lastDay = 0)
+        assertEquals(Category.GOOD, old.category())
+        assertEquals(Srs.review(old.copy(last = Rating.GOOD), Rating.GOOD, 8).due, Srs.review(old, Rating.GOOD, 8).due)
+        assertEquals(setOf(Category.NEW, Category.WEAK, Category.HARD, Category.GOOD), Category.entries.toSet())
+    }
+
     @Test fun srsReadsOldRecords() {
         val old = Progress(stage = 2, due = 10, last = Rating.GOOD, reps = 2)
-        assertTrue(Srs.review(old, Rating.GOOD, Confidence.MID, 10).due - 10 >= 14)
+        assertTrue(Srs.review(old, Rating.GOOD, 10).due - 10 >= 14)
     }
 
     @Test fun interleaveAlternatesSections() {

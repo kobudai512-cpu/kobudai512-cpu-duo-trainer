@@ -172,10 +172,9 @@ fun StatsScreen(state: UiState, vm: AppViewModel) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     deck.sections.forEach { sec ->
                         val ss = deck.sentencesIn(sec)
-                        val m = ss.count { state.user.progress[Keys.sentence(it.id)].category() == Category.MASTERED }
                         val g = ss.count { state.user.progress[Keys.sentence(it.id)].category() == Category.GOOD }
                         val h = ss.count { state.user.progress[Keys.sentence(it.id)].category() == Category.HARD }
-                        val ratio = (m + g * 0.5f + h * 0.25f) / ss.size.coerceAtLeast(1)
+                        val ratio = (g + h * 0.5f) / ss.size.coerceAtLeast(1)
                         Box(
                             Modifier.size(34.dp).clip(RoundedCornerShape(8.dp))
                                 .background(
@@ -190,7 +189,7 @@ fun StatsScreen(state: UiState, vm: AppViewModel) {
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("色が濃いほど「簡単」「正解」が多いセクションです。", style = MaterialTheme.typography.labelSmall,
+                Text("色が濃いほど「正解」が多いセクションです。", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

@@ -115,7 +115,7 @@ fun SectionsScreen(state: UiState, vm: AppViewModel, open: (Route) -> Unit) {
                     Text("例文 ${deck.sentences.size} ・ 単語 ${deck.words.size}", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     CategoryBar(all, height = 8.dp)
-                    Text("簡単 ${all[Category.MASTERED] ?: 0} 文", style = MaterialTheme.typography.labelMedium,
+                    Text("正解 ${all[Category.GOOD] ?: 0} 文", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary)
                 }
             }

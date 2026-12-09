@@ -67,7 +67,6 @@ fun Category.color(): Color {
         Category.WEAK -> c.weak
         Category.HARD -> c.hard
         Category.GOOD -> c.good
-        Category.MASTERED -> c.mastered
     }
 }
 
@@ -126,7 +125,7 @@ fun ProgressRing(
 @Composable
 fun CategoryBar(counts: Map<Category, Int>, modifier: Modifier = Modifier, height: Dp = 10.dp) {
     val total = counts.values.sum().coerceAtLeast(1)
-    val order = listOf(Category.MASTERED, Category.GOOD, Category.HARD, Category.WEAK, Category.NEW)
+    val order = listOf(Category.GOOD, Category.HARD, Category.WEAK, Category.NEW)
     val colors = order.map { it.color() }
     Canvas(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50))) {
         var x = 0f
@@ -146,7 +145,7 @@ fun CategoryLegend(counts: Map<Category, Int>, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        listOf(Category.MASTERED, Category.GOOD, Category.HARD, Category.WEAK, Category.NEW).forEach { c ->
+        listOf(Category.GOOD, Category.HARD, Category.WEAK, Category.NEW).forEach { c ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(c.color()))
                 Spacer(Modifier.width(6.dp))

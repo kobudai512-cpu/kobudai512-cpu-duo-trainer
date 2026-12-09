@@ -206,7 +206,7 @@ fun HomeScreen(state: UiState, vm: AppViewModel, open: (Route) -> Unit) {
             }
         }
         Text(
-            "和文英訳は「今日の復習」から、そのほかは前回のセクション（Section ${user.lastSection}）から練習として出題します。例文の仕分け（苦手・正解・簡単）に入るのは和文英訳だけです。",
+            "和文英訳は「今日の復習」から、そのほかは前回のセクション（Section ${user.lastSection}）から練習として出題します。例文の仕分け（苦手・難しい・正解）に入るのは和文英訳だけです。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
@@ -215,7 +215,7 @@ fun HomeScreen(state: UiState, vm: AppViewModel, open: (Route) -> Unit) {
         SectionTitle("続きから")
         val sec = user.lastSection
         val inSec = deck.sentencesIn(sec)
-        val mastered = inSec.count { user.progress[Keys.sentence(it.id)].category() == Category.MASTERED }
+        val mastered = inSec.count { user.progress[Keys.sentence(it.id)].category() == Category.GOOD }
         AppCard(Modifier.fillMaxWidth(), onClick = { open(Route.Section(sec)) }) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 NumberBadge(sec)
@@ -234,8 +234,8 @@ fun HomeScreen(state: UiState, vm: AppViewModel, open: (Route) -> Unit) {
         AppCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text("${counts[Category.MASTERED] ?: 0}", style = MaterialTheme.typography.headlineMedium)
-                    Text(" / ${deck.sentences.size} 文が「簡単」", style = MaterialTheme.typography.bodyMedium,
+                    Text("${counts[Category.GOOD] ?: 0}", style = MaterialTheme.typography.headlineMedium)
+                    Text(" / ${deck.sentences.size} 文が「正解」", style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
                 }
                 CategoryBar(counts)

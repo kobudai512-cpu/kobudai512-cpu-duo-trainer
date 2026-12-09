@@ -91,7 +91,6 @@ import androidx.compose.ui.unit.dp
 import app.duotrainer.AppViewModel
 import app.duotrainer.UiState
 import app.duotrainer.core.Cloze
-import app.duotrainer.core.Confidence
 import app.duotrainer.core.Deck
 import app.duotrainer.core.Question
 import app.duotrainer.core.Rating
@@ -110,7 +109,6 @@ private class Answer(q: Question, deck: Deck, choices: List<Word>) {
     /** 音声入力を使ったか（聞き分けにくい語の違いを大目に見る） */
     var spoken by mutableStateOf(false)
     var revealed by mutableStateOf(false)
-    var confidence by mutableStateOf<Confidence?>(null)
     var gaveUp by mutableStateOf(false)
     val cloze: Cloze? = q.sentence?.let { s -> Cloze.build(s, s.wordIds.mapNotNull(deck::word)) }
     val blanks: SnapshotStateList<String> = mutableStateListOf<String>().apply { repeat(cloze?.blanks?.size ?: 0) { add("") } }
@@ -159,8 +157,7 @@ fun StudyScreen(state: UiState, vm: AppViewModel) {
         }
     }
 
-    val needsConfidence = q.mode != StudyMode.SHADOWING
-    // 入力が済んだか（自信度ボタンを押すと、そのまま答え合わせになる）
+    // 入力が済んだか（済むまで「答え合わせ」は押せない）
     val canCheck = when (q.mode) {
         StudyMode.PUZZLE -> a.picked.size == a.pieces.size
         StudyMode.WORD -> a.choice != null
@@ -233,31 +230,22 @@ fun StudyScreen(state: UiState, vm: AppViewModel) {
         // 下部ボタン
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, tonalElevation = 0.dp, shadowElevation = 8.dp) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                if (!a.revealed && needsConfidence) {
-                    // 自信度を選んだ瞬間に答えを表示する
-                    ConfidenceButtons(
-                        enabled = canCheck,
-                        hint = when (q.mode) {
-                            StudyMode.SELF -> "英訳してから選ぶと、答えが出ます"
-                            StudyMode.PUZZLE -> if (canCheck) "選ぶと答え合わせ" else "単語をすべて並べてから選んでください"
-                            StudyMode.WORD -> if (canCheck) "選ぶと答え合わせ" else "選択肢を選んでから"
-                            else -> "答えを書いてから選ぶと、答え合わせ"
-                        },
-                    ) { c ->
-                        a.confidence = c
-                        if (c == Confidence.LOW && q.mode == StudyMode.SELF) a.gaveUp = true
-                        a.revealed = true
-                    }
-                } else if (!a.revealed) {
+                if (!a.revealed) {
+                    if (!canCheck) Text(
+                        if (q.mode == StudyMode.PUZZLE) "単語をすべて並べてから答え合わせ" else "選択肢を選んでから答え合わせ",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { a.gaveUp = true; a.revealed = true }) { Text("わからない") }
                         Spacer(Modifier.weight(1f))
-                        Button(onClick = { a.revealed = true }, modifier = Modifier.height(52.dp)) {
-                            Text("答えを見る", style = MaterialTheme.typography.titleSmall)
+                        Button(onClick = { a.revealed = true }, enabled = canCheck, modifier = Modifier.height(52.dp)) {
+                            Text(if (q.mode == StudyMode.SELF || q.mode == StudyMode.SHADOWING) "答えを見る" else "答え合わせ",
+                                style = MaterialTheme.typography.titleSmall)
                         }
                     }
                 } else {
-                    RatingButtons(q, a.confidence, suggested = suggestedRating(q, a), vm) { r -> vm.rate(q, r, a.confidence) }
+                    RatingButtons(q, suggested = suggestedRating(q, a), vm) { r -> vm.rate(q, r) }
                 }
             }
         }
@@ -267,11 +255,7 @@ fun StudyScreen(state: UiState, vm: AppViewModel) {
 /** 回答の出来から「おすすめ」の評価を決める（押すのは自分）。 */
 private fun suggestedRating(q: Question, a: Answer): Rating {
     if (a.gaveUp) return Rating.WEAK
-    if (q.mode == StudyMode.SELF) return when (a.confidence) {
-        Confidence.HIGH -> Rating.MASTERED
-        Confidence.LOW -> Rating.WEAK
-        else -> Rating.GOOD
-    }
+    if (q.mode == StudyMode.SELF) return Rating.GOOD
     val ok = when (q.mode) {
         StudyMode.WORD -> a.choices.getOrNull(a.choice ?: -1)?.id == q.word?.id
         StudyMode.CLOZE -> a.cloze?.blanks?.all { TextUtil.sameWord(it.answer, a.blanks[it.index]) } == true
@@ -282,8 +266,7 @@ private fun suggestedRating(q: Question, a: Answer): Rating {
     // 和文英訳（入力あり）で、間違いが機能語やつづりだけなら「難しい」
     if (!ok && q.mode == StudyMode.FREE && a.text.isNotBlank() &&
         TextUtil.onlyMinorErrors(TextUtil.diff(q.sentence!!.en, a.text, a.spoken))) return Rating.HARD
-    return if (!ok) Rating.WEAK
-    else if (a.confidence == Confidence.HIGH && q.mode.isTranslation) Rating.MASTERED else Rating.GOOD
+    return if (!ok) Rating.WEAK else Rating.GOOD
 }
 
 @Composable
@@ -581,32 +564,6 @@ private fun WordQuestion(w: Word, a: Answer, deck: Deck, vm: AppViewModel) {
 }
 
 @Composable
-private fun ConfidenceButtons(enabled: Boolean, hint: String, onSelect: (Confidence) -> Unit) {
-    val status = StatusPalette.current
-    Column {
-        Text("自信は？  $hint", style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Confidence.entries.forEach { c ->
-                val color = when (c) {
-                    Confidence.LOW -> status.weak
-                    Confidence.MID -> status.good
-                    Confidence.HIGH -> status.mastered
-                }
-                Button(
-                    onClick = { onSelect(c) },
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f).height(56.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = color.copy(alpha = 0.14f), contentColor = color),
-                    shape = MaterialTheme.shapes.medium,
-                ) { Text(c.label, style = MaterialTheme.typography.titleSmall) }
-            }
-        }
-    }
-}
-
-@Composable
 private fun Feedback(q: Question, a: Answer, deck: Deck, vm: AppViewModel) {
     val s = q.sentence ?: return
     val status = StatusPalette.current
@@ -664,11 +621,11 @@ private fun Feedback(q: Question, a: Answer, deck: Deck, vm: AppViewModel) {
 }
 
 @Composable
-private fun RatingButtons(q: Question, confidence: Confidence?, suggested: Rating, vm: AppViewModel, onRate: (Rating) -> Unit) {
+private fun RatingButtons(q: Question, suggested: Rating, vm: AppViewModel, onRate: (Rating) -> Unit) {
     val status = StatusPalette.current
-    // 「難しい」「簡単」は和文英訳だけ。練習モードは 苦手 / 正解 の 2 つ。
-    val ratings = if (q.mode.isTranslation) Rating.entries else listOf(Rating.WEAK, Rating.GOOD)
-    val compact = ratings.size >= 4
+    // 和文英訳は 苦手 / 難しい / 正解 の 3 つ。練習モードは 苦手 / 正解 の 2 つ。
+    val ratings = if (q.mode.isTranslation) listOf(Rating.WEAK, Rating.HARD, Rating.GOOD) else listOf(Rating.WEAK, Rating.GOOD)
+    val compact = false
     Column {
     if (!q.mode.isTranslation) Text(
         "練習モードの結果は例文の仕分けに入りません（仕分けは和文英訳だけ）",
@@ -677,7 +634,7 @@ private fun RatingButtons(q: Question, confidence: Confidence?, suggested: Ratin
     )
     Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)) {
         ratings.forEach { r ->
-            val color = when (r) { Rating.WEAK -> status.weak; Rating.HARD -> status.hard; Rating.GOOD -> status.good; Rating.MASTERED -> status.mastered }
+            val color = when (r) { Rating.WEAK -> status.weak; Rating.HARD -> status.hard; else -> status.good }
             val isSuggested = r == suggested
             Button(
                 onClick = { onRate(r) },
@@ -690,7 +647,7 @@ private fun RatingButtons(q: Question, confidence: Confidence?, suggested: Ratin
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(r.label, style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium, maxLines = 1)
                     // 次の出題日は和文英訳だけ（練習モードの予定はどこにも使われないので出さない）
-                    if (q.mode.isTranslation) Text(vm.preview(q, r, confidence), style = MaterialTheme.typography.labelSmall)
+                    if (q.mode.isTranslation) Text(vm.preview(q, r), style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
