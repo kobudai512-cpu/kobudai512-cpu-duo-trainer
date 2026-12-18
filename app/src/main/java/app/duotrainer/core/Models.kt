@@ -90,6 +90,12 @@ data class DayLog(
     val seconds: Long = 0,
     val answered: Int = 0,
     val correct: Int = 0,
+    /** その日の終わりの時点で「正解」に仕分けられていた例文の数（-1 = 記録なし）。習得率の推移に使う */
+    val good: Int = -1,
+    /** その日の時点で一度でも和文英訳をした例文の数（-1 = 記録なし） */
+    val studied: Int = -1,
+    /** その日の例文の総数 */
+    val total: Int = 0,
 )
 
 enum class StudyMode(val label: String, val description: String) {

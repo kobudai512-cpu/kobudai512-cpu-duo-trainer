@@ -77,6 +77,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val deck = store.loadDeck()
         val user = store.loadUser()
         _state.value = UiState(loading = false, deck = deck, user = user)
+        recordMastery()
+    }
+
+    /** 今日の習得率を記録する（記録タブの推移グラフ用）。変わっていなければ何もしない。 */
+    private fun recordMastery() {
+        val deck = _state.value.deck ?: return
+        if (deck.sentences.isEmpty()) return
+        val (good, studied) = Stats.mastery(deck.sentences.map { it.id }, _state.value.user.progress)
+        val key = today.toString()
+        val log = _state.value.user.days[key] ?: DayLog()
+        if (log.good == good && log.studied == studied && log.total == deck.sentences.size) return
+        updateUser { u ->
+            u.copy(days = u.days + (key to (u.days[key] ?: DayLog()).copy(good = good, studied = studied, total = deck.sentences.size)))
+        }
     }
 
     /** スクリーンショットテスト用：状態を直接差し替える（保存はしない）。 */
@@ -109,6 +123,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(deck = deck, busy = null,
                         message = "${deck.sentences.size} 文・${deck.words.size} 語を読み込みました")
                 }
+                recordMastery()
             }
             .onFailure { e -> _state.update { it.copy(busy = null, message = e.message ?: "読み込みに失敗しました") } }
     }
@@ -178,7 +193,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .onFailure { toast("このファイルは読み込めませんでした") }
     }
 
-    fun resetProgress() = updateUser { it.copy(progress = emptyMap(), days = emptyMap()) }
+    fun resetProgress() {
+        updateUser { it.copy(progress = emptyMap(), days = emptyMap()) }
+        recordMastery()
+    }
 
     fun updateSettings(f: (Settings) -> Settings) = updateUser { it.copy(settings = f(it.settings)) }
 
@@ -253,6 +271,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 )),
             )
         }
+        recordMastery()
         player.stop()
         // 苦手にした和文英訳は、忘却曲線の「直後の急な忘れ」に合わせて、数問あとにもう一度出す
         val questions = if (rating == Rating.WEAK && q.mode.isTranslation && !q.relearn) {

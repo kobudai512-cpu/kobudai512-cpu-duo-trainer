@@ -80,7 +80,8 @@ class ScreenshotTest {
             Keys.sentence(3) to Progress(stage = 0, due = today, last = Rating.WEAK, reps = 1, lastDay = today - 1, puzzleDone = true),
         )
         val days = (0..9).associate { d ->
-            (today - d).toString() to DayLog(seconds = (300L + d * 97 % 900), answered = 12 + d * 3 % 17, correct = 9 + d * 2 % 11)
+            (today - d).toString() to DayLog(seconds = (300L + d * 97 % 900), answered = 12 + d * 3 % 17, correct = 9 + d * 2 % 11,
+                good = maxOf(0, 2 - d / 4), studied = 3, total = 5)
         }
         val user = UserData(progress = progress, days = days, lastSection = 1)
         return AppViewModel(ApplicationProvider.getApplicationContext()).also {

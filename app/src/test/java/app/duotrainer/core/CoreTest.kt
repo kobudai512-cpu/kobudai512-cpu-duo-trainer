@@ -271,6 +271,24 @@ class CoreTest {
         assertNull(adv(ListenCursor(3, resume = -1), loop = false))   // キューを流し終わったら止まる
     }
 
+    @Test fun masteryTrend() {
+        val deck = DeckParser.parse(sample)   // 例文 3 つ
+        val p = mapOf(
+            Keys.sentence(1) to Progress(last = Rating.GOOD),
+            Keys.sentence(2) to Progress(last = Rating.MASTERED),   // 以前の「簡単」も正解に数える
+            Keys.sentence(3) to Progress(last = Rating.WEAK),
+        )
+        assertEquals(2 to 3, Stats.mastery(deck.sentences.map { it.id }, p))
+        // 10 日に 1/4、12 日に 2/4、15 日に 3/4。記録のない日は前の値のまま、最初の記録より前は null
+        val logs = mapOf(
+            10L to DayLog(good = 1, total = 4), 11L to DayLog(answered = 3),   // 古い形式の記録（習得率なし）は飛ばす
+            12L to DayLog(good = 2, total = 4), 15L to DayLog(good = 3, total = 4),
+        )
+        assertEquals(listOf(null, 25f, 25f, 50f, 50f, 50f, 75f, 75f), Stats.masterySeries(logs, (9L..16L).toList()))
+        assertEquals(10L, Stats.firstMasteryDay(logs))
+        assertNull(Stats.firstMasteryDay(mapOf(1L to DayLog(answered = 5))))
+    }
+
     @Test fun srsReadsOldRecords() {
         val old = Progress(stage = 2, due = 10, last = Rating.GOOD, reps = 2)
         assertTrue(Srs.review(old, Rating.GOOD, 10).due - 10 >= 14)

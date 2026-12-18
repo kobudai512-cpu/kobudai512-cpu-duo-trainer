@@ -1,6 +1,13 @@
 package app.duotrainer.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.drawText
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -221,6 +228,87 @@ fun BarChart(
                 Text(it, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
+        }
+    }
+}
+
+/**
+ * 折れ線グラフ（習得率の推移など、0〜100 の値）。null の日は線を引かない。
+ * 指でなぞると、その日の値を表示する（何も触っていないときは最新の値）。
+ */
+@Composable
+fun LineChart(
+    values: List<Float?>,
+    dates: List<String>,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+    format: (Float) -> String = { "${"%.0f".format(it)}%" },
+) {
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    val strong = MaterialTheme.colorScheme.onSurface
+    val surface = MaterialTheme.colorScheme.surfaceContainerLowest
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val small = MaterialTheme.typography.labelSmall.copy(color = ink)
+    val tip = MaterialTheme.typography.labelMedium.copy(color = strong, fontWeight = FontWeight.Bold)
+    var selected by androidx.compose.runtime.remember(values.size) { androidx.compose.runtime.mutableStateOf<Int?>(null) }
+    val lastIndex = values.indexOfLast { it != null }
+    Column(modifier) {
+        Canvas(
+            Modifier.fillMaxWidth().height(180.dp)
+                .pointerInput(values.size) {
+                    fun pick(x: Float) {
+                        val left = 36.dp.toPx(); val w = size.width - left - 8.dp.toPx()
+                        val n = values.size
+                        if (n == 0) return
+                        val i = if (n == 1) 0 else (((x - left) / w) * (n - 1)).roundToInt().coerceIn(0, n - 1)
+                        selected = i
+                    }
+                    detectTapGestures { pick(it.x) }
+                }
+                .pointerInput(values.size) {
+                    detectHorizontalDragGestures(onDragEnd = {}) { change, _ ->
+                        val left = 36.dp.toPx(); val w = size.width - left - 8.dp.toPx()
+                        val n = values.size
+                        if (n > 0) selected = if (n == 1) 0 else (((change.position.x - left) / w) * (n - 1)).roundToInt().coerceIn(0, n - 1)
+                    }
+                },
+        ) {
+            val left = 36.dp.toPx(); val right = 8.dp.toPx(); val top = 26.dp.toPx(); val bottom = 6.dp.toPx()
+            val w = size.width - left - right; val h = size.height - top - bottom
+            fun x(i: Int) = left + if (values.size <= 1) w / 2 else w * i / (values.size - 1)
+            fun y(v: Float) = top + h * (1f - v.coerceIn(0f, 100f) / 100f)
+            // 目盛り（0・50・100%）は薄く
+            listOf(0f, 50f, 100f).forEach { g ->
+                drawLine(grid, Offset(left, y(g)), Offset(left + w, y(g)), strokeWidth = 1.dp.toPx())
+                val t = measurer.measure("${g.toInt()}%", small)
+                drawText(t, topLeft = Offset(left - t.size.width - 6.dp.toPx(), y(g) - t.size.height / 2f))
+            }
+            // 線（2px）。null の所で切る
+            val path = androidx.compose.ui.graphics.Path()
+            var pen = false
+            values.forEachIndexed { i, v ->
+                if (v == null) { pen = false; return@forEachIndexed }
+                if (!pen) path.moveTo(x(i), y(v)) else path.lineTo(x(i), y(v))
+                pen = true
+            }
+            drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = 2.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            // 選んだ日（なければ最新）に縦線・点・値
+            val sel = selected?.takeIf { values.getOrNull(it) != null } ?: lastIndex.takeIf { it >= 0 }
+            if (sel != null) {
+                val v = values[sel]!!
+                if (selected != null) drawLine(grid, Offset(x(sel), top), Offset(x(sel), top + h), strokeWidth = 1.dp.toPx())
+                drawCircle(surface, radius = 6.dp.toPx(), center = Offset(x(sel), y(v)))
+                drawCircle(color, radius = 4.dp.toPx(), center = Offset(x(sel), y(v)))
+                val label = measurer.measure("${dates.getOrElse(sel) { "" }}  ${format(v)}", tip)
+                val lx = (x(sel) - label.size.width / 2f).coerceIn(0f, size.width - label.size.width)
+                drawText(label, topLeft = Offset(lx, 0f))
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 36.dp, end = 8.dp, top = 2.dp)) {
+            Text(dates.firstOrNull().orEmpty(), style = MaterialTheme.typography.labelSmall, color = ink, modifier = Modifier.weight(1f))
+            Text(dates.lastOrNull().orEmpty(), style = MaterialTheme.typography.labelSmall, color = ink)
         }
     }
 }

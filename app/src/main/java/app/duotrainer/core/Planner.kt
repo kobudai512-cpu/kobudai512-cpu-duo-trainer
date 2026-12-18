@@ -161,6 +161,34 @@ object Stats {
         return out.toList()
     }
 
+    /** 例文のうち「正解」に仕分けられている数と、和文英訳をしたことのある数。 */
+    fun mastery(sentenceIds: List<Int>, progress: Map<String, Progress>): Pair<Int, Int> {
+        var good = 0; var studied = 0
+        for (id in sentenceIds) {
+            val c = progress[Keys.sentence(id)].category()
+            if (c != Category.NEW) studied++
+            if (c == Category.GOOD) good++
+        }
+        return good to studied
+    }
+
+    /**
+     * 習得率（%、「正解」の例文 ÷ 全例文）の推移。
+     * 記録がない日は直前の記録をそのまま使う（勉強しなかった日は変わっていないので）。
+     * 最初の記録より前の日は null。
+     */
+    fun masterySeries(logs: Map<Long, DayLog>, days: List<Long>): List<Float?> {
+        val recorded = logs.filter { it.value.good >= 0 && it.value.total > 0 }.toSortedMap()
+        return days.map { d ->
+            val log = recorded.headMap(d + 1).let { if (it.isEmpty()) null else it[it.lastKey()] }
+            log?.let { it.good * 100f / it.total }
+        }
+    }
+
+    /** 習得率の記録が始まった日（なければ null）。 */
+    fun firstMasteryDay(logs: Map<Long, DayLog>): Long? =
+        logs.filter { it.value.good >= 0 && it.value.total > 0 }.keys.minOrNull()
+
     /** 今日（または昨日）までの連続学習日数。 */
     fun streak(days: Map<Long, DayLog>, today: Long): Int {
         var d = if ((days[today]?.answered ?: 0) > 0) today else today - 1
