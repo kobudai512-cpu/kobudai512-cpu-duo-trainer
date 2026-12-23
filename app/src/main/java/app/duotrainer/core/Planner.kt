@@ -185,6 +185,33 @@ object Stats {
         }
     }
 
+    /**
+     * 習得率グラフに出す日（古い順）。span 日（0 = 全部）だけさかのぼるが、記録が始まった日より前は出さない
+     * （記録のない日で線が右端に押しつぶされないように）。
+     */
+    fun masteryWindow(first: Long?, today: Long, span: Int): List<Long> {
+        val start = first?.coerceAtMost(today) ?: today
+        val from = if (span <= 0) start else maxOf(today - span + 1, start)
+        return (from..today).toList()
+    }
+
+    /**
+     * 折れ線の縦軸（下限, 上限, 目盛りの間隔）。値の範囲に少し余白をつけ、きりのいい数に丸める。
+     * 例: 30〜34% → 25〜40%（5 刻み）。0〜100 の外には出さない。
+     */
+    fun chartRange(values: List<Float?>): Triple<Float, Float, Float> {
+        val v = values.filterNotNull()
+        if (v.isEmpty()) return Triple(0f, 100f, 50f)
+        val lo0 = v.min(); val hi0 = v.max()
+        val spread = (hi0 - lo0).coerceAtLeast(4f)
+        val step = when { spread <= 8f -> 2f; spread <= 20f -> 5f; spread <= 40f -> 10f; else -> 25f }
+        var lo = kotlin.math.floor((lo0 - step) / step) * step
+        var hi = kotlin.math.ceil((hi0 + step) / step) * step
+        lo = lo.coerceIn(0f, 100f); hi = hi.coerceIn(0f, 100f)
+        if (hi - lo < step * 2) { if (hi >= 100f) lo = (hi - step * 2).coerceAtLeast(0f) else hi = (lo + step * 2).coerceAtMost(100f) }
+        return Triple(lo, hi, step)
+    }
+
     /** 習得率の記録が始まった日（なければ null）。 */
     fun firstMasteryDay(logs: Map<Long, DayLog>): Long? =
         logs.filter { it.value.good >= 0 && it.value.total > 0 }.keys.minOrNull()

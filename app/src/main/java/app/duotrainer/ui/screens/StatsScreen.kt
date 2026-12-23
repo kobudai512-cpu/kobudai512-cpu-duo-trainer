@@ -210,8 +210,7 @@ private fun MasteryCard(state: UiState, logs: Map<Long, app.duotrainer.core.DayL
     val (good, studied) = Stats.mastery(deck.sentences.map { it.id }, state.user.progress)
     val first = Stats.firstMasteryDay(logs) ?: today
     var span by remember { mutableIntStateOf(30) }   // 0 = 全部
-    val from = minOf(if (span == 0) first else today - span + 1, today)
-    val days = (from..today).toList()
+    val days = Stats.masteryWindow(first, today, span)
     val series = Stats.masterySeries(logs, days).toMutableList()
     series[series.lastIndex] = good * 100f / total   // 今日は今の値
     val startValue = series.firstOrNull { it != null }

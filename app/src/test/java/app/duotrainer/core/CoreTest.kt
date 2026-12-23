@@ -395,4 +395,26 @@ class CoreTest {
         assertEquals(listOf(3, 2), deck.sentencesInRange(3, 2).map { it.id })
         assertEquals(listOf(5), deck.sentencesInRange(4, 4).map { it.id })
     }
+
+    @Test
+    fun masteryChartFitsData() {
+        // 記録は 3 日前から。3か月を選んでも、記録の前の日は出さない（線が右端に押しつぶされない）
+        val today = 20000L
+        assertEquals((today - 3..today).toList(), Stats.masteryWindow(today - 3, today, 90))
+        assertEquals((today - 3..today).toList(), Stats.masteryWindow(today - 3, today, 0))
+        assertEquals((today - 13..today).toList(), Stats.masteryWindow(today - 100, today, 14))
+        assertEquals(listOf(today), Stats.masteryWindow(null, today, 30))
+
+        // 縦軸は値に合わせる
+        val (lo, hi, step) = Stats.chartRange(listOf(null, 30f, 31f, 34f))
+        assertTrue(lo <= 30f && hi >= 34f && hi - lo <= 20f, "$lo..$hi")
+        assertEquals(0f, (lo / step) % 1f)
+        val (lo0, hi0, _) = Stats.chartRange(listOf(0f))
+        assertEquals(0f, lo0); assertTrue(hi0 > 0f)
+        val (lo1, hi1, _) = Stats.chartRange(listOf(100f))
+        assertEquals(100f, hi1); assertTrue(lo1 < 100f)
+        assertEquals(Triple(0f, 100f, 50f), Stats.chartRange(listOf(null)))
+        val (loW, hiW, _) = Stats.chartRange(listOf(5f, 90f))
+        assertTrue(loW <= 5f && hiW >= 90f)
+    }
 }

@@ -277,9 +277,11 @@ fun LineChart(
             val left = 36.dp.toPx(); val right = 8.dp.toPx(); val top = 26.dp.toPx(); val bottom = 6.dp.toPx()
             val w = size.width - left - right; val h = size.height - top - bottom
             fun x(i: Int) = left + if (values.size <= 1) w / 2 else w * i / (values.size - 1)
-            fun y(v: Float) = top + h * (1f - v.coerceIn(0f, 100f) / 100f)
-            // 目盛り（0・50・100%）は薄く
-            listOf(0f, 50f, 100f).forEach { g ->
+            // 縦軸は値の範囲に合わせる（例: 30〜34% → 25〜40%）
+            val (lo, hi, step) = app.duotrainer.core.Stats.chartRange(values)
+            fun y(v: Float) = top + h * (1f - ((v.coerceIn(lo, hi) - lo) / (hi - lo).coerceAtLeast(1f)))
+            // 目盛りは薄く
+            generateSequence(lo) { it + step }.takeWhile { it <= hi + 0.01f }.forEach { g ->
                 drawLine(grid, Offset(left, y(g)), Offset(left + w, y(g)), strokeWidth = 1.dp.toPx())
                 val t = measurer.measure("${g.toInt()}%", small)
                 drawText(t, topLeft = Offset(left - t.size.width - 6.dp.toPx(), y(g) - t.size.height / 2f))
